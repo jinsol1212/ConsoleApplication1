@@ -1,0 +1,24 @@
+{
+  "name": "lol-scrim-bot",
+  "version": "1.0.0",
+  "description": "League of Legends 내전 모집 · 경기결과 Discord bot",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "register": "tsx src/register-commands.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": ["discord", "lol", "scrim"],
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "^14.25.1",
+    "dotenv": "^17.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
