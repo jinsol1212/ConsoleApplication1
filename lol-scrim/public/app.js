@@ -1,4 +1,5 @@
-let currentScrimId = null;
+let players = [];
+let selected = new Set();
 
 async function api(path, opts) {
   const res = await fetch(path, {
@@ -14,47 +15,6 @@ function el(id) {
   return document.getElementById(id);
 }
 
-function renderRoster(roster, balance) {
-  const t1 = el('team1');
-  const t2 = el('team2');
-  const u = el('unassigned');
-  t1.innerHTML = '';
-  t2.innerHTML = '';
-  u.innerHTML = '';
-
-  const ratingMap = new Map();
-  if (balance) {
-    for (const p of [...balance.team1, ...balance.team2]) ratingMap.set(p.id, p);
-    el('balanceInfo').textContent =
-      `점수 블루 ${balance.sum1} / 레드 ${balance.sum2} · 차이 ${balance.diff}` +
-      ` (* = 전적없음 기본1000)`;
-  } else {
-    el('balanceInfo').textContent = '';
-  }
-
-  for (const p of roster) {
-    const li = document.createElement('li');
-    const r = ratingMap.get(p.player_id);
-    const score = r ? ` <code>${r.rating}${r.games ? '' : '*'}</code>` : '';
-    li.innerHTML = `<strong>${escapeHtml(p.name)}</strong>${score}` +
-      (p.riot_id ? ` <span class="muted">${escapeHtml(p.riot_id)}</span>` : '');
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'leave';
-    btn.textContent = '빼기';
-    btn.onclick = () => leavePlayer(p.player_id);
-    li.appendChild(btn);
-
-    if (p.team === 1) t1.appendChild(li);
-    else if (p.team === 2) t2.appendChild(li);
-    else u.appendChild(li);
-  }
-
-  if (!t1.children.length) t1.innerHTML = '<li class="muted">-</li>';
-  if (!t2.children.length) t2.innerHTML = '<li class="muted">-</li>';
-  if (!u.children.length) u.innerHTML = '<li class="muted">-</li>';
-}
-
 function escapeHtml(s) {
   return String(s)
     .replaceAll('&', '&amp;')
@@ -63,26 +23,92 @@ function escapeHtml(s) {
     .replaceAll('"', '&quot;');
 }
 
-async function loadCurrent(balance) {
-  const data = await api('/api/scrims/current');
-  if (!data) {
-    currentScrimId = null;
-    el('scrimMeta').textContent = '열린 내전 없음 — 새 내전 만들기';
-    renderRoster([], null);
-    return;
-  }
-  currentScrimId = data.scrim.id;
-  el('scrimMeta').textContent =
-    `#${data.scrim.id} · ${data.scrim.title} · ${data.roster.length}/${data.scrim.capacity} · ${data.scrim.status}`;
-  renderRoster(data.roster, balance || null);
+function selectedIds() {
+  return [...selected];
 }
 
-async function loadSide() {
-  const [board, matches, health] = await Promise.all([
+function renderPlayers() {
+  const list = el('playerList');
+  list.innerHTML = '';
+  if (!players.length) {
+    list.innerHTML = '<li class="muted">플레이어 추가</li>';
+    return;
+  }
+
+  for (const p of players) {
+    const li = document.createElement('li');
+    const games = p.stats?.games || 0;
+    const wins = p.stats?.wins || 0;
+    const label = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = selected.has(p.id);
+    cb.onchange = () => {
+      if (cb.checked) selected.add(p.id);
+      else selected.delete(p.id);
+    };
+    label.appendChild(cb);
+    label.appendChild(
+      document.createTextNode(
+        ` ${p.name} · ${p.rating}` +
+          (games ? ` (${wins}승/${games}판)` : ' *') +
+          (p.riot_id ? ` · ${p.riot_id}` : ''),
+      ),
+    );
+    li.appendChild(label);
+
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'leave';
+    del.textContent = '삭제';
+    del.onclick = async () => {
+      await api(`/api/players/${p.id}`, { method: 'DELETE' });
+      selected.delete(p.id);
+      await refresh();
+    };
+    li.appendChild(del);
+    list.appendChild(li);
+  }
+}
+
+function renderTeams(result) {
+  const t1 = el('team1');
+  const t2 = el('team2');
+  t1.innerHTML = '';
+  t2.innerHTML = '';
+  if (!result) {
+    t1.innerHTML = '<li class="muted">-</li>';
+    t2.innerHTML = '<li class="muted">-</li>';
+    el('balanceInfo').textContent = '';
+    return;
+  }
+  el('balanceInfo').textContent =
+    `점수 블루 ${result.sum1} / 레드 ${result.sum2} · 차이 ${result.diff}` +
+    ` (* = 전적없음 기본1000)`;
+  for (const p of result.team1) {
+    const li = document.createElement('li');
+    li.innerHTML = `<strong>${escapeHtml(p.name)}</strong> <code>${p.rating}${p.games ? '' : '*'}</code>`;
+    t1.appendChild(li);
+  }
+  for (const p of result.team2) {
+    const li = document.createElement('li');
+    li.innerHTML = `<strong>${escapeHtml(p.name)}</strong> <code>${p.rating}${p.games ? '' : '*'}</code>`;
+    t2.appendChild(li);
+  }
+}
+
+async function refresh() {
+  const [plist, board, matches, health] = await Promise.all([
+    api('/api/players'),
     api('/api/leaderboard'),
     api('/api/matches'),
     api('/api/health'),
   ]);
+  players = plist;
+  const ids = new Set(players.map((p) => p.id));
+  selected = new Set([...selected].filter((id) => ids.has(id)));
+  renderPlayers();
+
   el('riotStatus').textContent = health.riot ? 'Riot API: ON' : 'Riot API: OFF (.env)';
   el('leaderboard').innerHTML = board.length
     ? board
@@ -94,78 +120,58 @@ async function loadSide() {
     : '<li class="muted">아직 없음</li>';
   el('matches').innerHTML = matches.length
     ? matches
-        .map(
-          (m) =>
-            `<li><code>${escapeHtml(m.match_id)}</code> · ${escapeHtml(m.game_mode || '-')}` +
-            (m.scrim_id ? ` · 내전#${m.scrim_id}` : '') +
-            `</li>`,
-        )
+        .map((m) => `<li><code>${escapeHtml(m.match_id)}</code> · ${escapeHtml(m.game_mode || '-')}</li>`)
         .join('')
     : '<li>아직 없음</li>';
 }
 
-async function leavePlayer(playerId) {
-  if (!currentScrimId) return;
-  await api(`/api/scrims/${currentScrimId}/leave`, {
-    method: 'POST',
-    body: JSON.stringify({ playerId }),
-  });
-  await loadCurrent();
-}
-
-el('createForm').addEventListener('submit', async (e) => {
+el('playerForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const fd = new FormData(e.target);
-  await api('/api/scrims', {
-    method: 'POST',
-    body: JSON.stringify({
-      title: fd.get('title') || '롤 내전',
-      capacity: Number(fd.get('capacity') || 10),
-    }),
-  });
-  e.target.reset();
-  e.target.capacity.value = 10;
-  await loadCurrent();
-});
-
-el('joinForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!currentScrimId) {
-    alert('먼저 새 내전 만들기');
-    return;
-  }
-  const fd = new FormData(e.target);
-  await api(`/api/scrims/${currentScrimId}/join`, {
+  const p = await api('/api/players', {
     method: 'POST',
     body: JSON.stringify({
       name: fd.get('name'),
       riotId: fd.get('riotId') || null,
     }),
   });
+  selected.add(p.id);
   e.target.reset();
-  await loadCurrent();
+  await refresh();
 });
 
+el('btnSelectAll').onclick = () => {
+  selected = new Set(players.map((p) => p.id));
+  renderPlayers();
+};
+
+el('btnSelectNone').onclick = () => {
+  selected = new Set();
+  renderPlayers();
+};
+
 el('btnBalance').onclick = async () => {
-  if (!currentScrimId) return;
-  const data = await api(`/api/scrims/${currentScrimId}/balance`, { method: 'POST', body: '{}' });
-  await loadCurrent(data.balance);
+  try {
+    const result = await api('/api/balance', {
+      method: 'POST',
+      body: JSON.stringify({ playerIds: selectedIds() }),
+    });
+    renderTeams(result);
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 el('btnShuffle').onclick = async () => {
-  if (!currentScrimId) return;
-  await api(`/api/scrims/${currentScrimId}/shuffle`, { method: 'POST', body: '{}' });
-  await loadCurrent();
-};
-
-el('btnClose').onclick = async () => {
-  if (!currentScrimId) return;
-  await api(`/api/scrims/${currentScrimId}/close`, { method: 'POST', body: '{}' });
-  await loadCurrent();
-};
-
-el('btnRefresh').onclick = async () => {
-  await Promise.all([loadCurrent(), loadSide()]);
+  try {
+    const result = await api('/api/shuffle', {
+      method: 'POST',
+      body: JSON.stringify({ playerIds: selectedIds() }),
+    });
+    renderTeams(result);
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 el('matchForm').addEventListener('submit', async (e) => {
@@ -175,10 +181,7 @@ el('matchForm').addEventListener('submit', async (e) => {
   try {
     const data = await api('/api/matches', {
       method: 'POST',
-      body: JSON.stringify({
-        code: fd.get('code'),
-        scrimId: currentScrimId,
-      }),
+      body: JSON.stringify({ code: fd.get('code') }),
     });
     el('matchResult').textContent = JSON.stringify(
       {
@@ -194,12 +197,13 @@ el('matchForm').addEventListener('submit', async (e) => {
       null,
       2,
     );
-    await Promise.all([loadCurrent(), loadSide()]);
+    await refresh();
   } catch (err) {
     el('matchResult').textContent = err.message;
   }
 });
 
-loadCurrent().then(loadSide).catch((e) => {
-  el('scrimMeta').textContent = e.message;
+renderTeams(null);
+refresh().catch((e) => {
+  el('balanceInfo').textContent = e.message;
 });

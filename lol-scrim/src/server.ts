@@ -19,17 +19,9 @@ function fail(res: express.Response, err: unknown, code = 400) {
   res.status(code).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
 }
 
-app.get('/api/health', (_req, res) => {
-  ok(res, { riot: hasRiotKey() });
-});
+app.get('/api/health', (_req, res) => ok(res, { riot: hasRiotKey() }));
 
-app.get('/api/players', (_req, res) => {
-  const players = store.listPlayers().map((p) => {
-    const s = store.playerStats(p.id);
-    return { ...p, stats: s };
-  });
-  ok(res, players);
-});
+app.get('/api/players', (_req, res) => ok(res, store.playersWithStats()));
 
 app.post('/api/players', (req, res) => {
   try {
@@ -46,92 +38,27 @@ app.delete('/api/players/:id', (req, res) => {
   ok(res, true);
 });
 
-app.get('/api/scrims', (_req, res) => ok(res, store.listScrims()));
-
-app.post('/api/scrims', (req, res) => {
+app.post('/api/balance', (req, res) => {
   try {
-    const title = String(req.body?.title || '롤 내전');
-    const capacity = Number(req.body?.capacity || 10);
-    ok(res, store.createScrim(title, capacity));
+    const ids = (req.body?.playerIds as string[]) || [];
+    ok(res, store.balance(ids));
   } catch (e) {
     fail(res, e);
   }
 });
 
-app.get('/api/scrims/current', (_req, res) => {
-  const scrim = store.latestOpenScrim();
-  if (!scrim) {
-    ok(res, null);
-    return;
-  }
-  ok(res, { scrim, roster: store.scrimRoster(scrim.id) });
-});
-
-app.get('/api/scrims/:id', (req, res) => {
-  const id = Number(req.params.id);
-  const scrim = store.getScrim(id);
-  if (!scrim) {
-    fail(res, '내전 없음', 404);
-    return;
-  }
-  ok(res, { scrim, roster: store.scrimRoster(id) });
-});
-
-app.post('/api/scrims/:id/join', (req, res) => {
+app.post('/api/shuffle', (req, res) => {
   try {
-    const scrimId = Number(req.params.id);
-    let playerId = req.body?.playerId as string | undefined;
-    if (!playerId) {
-      const name = String(req.body?.name || '');
-      const riotId = req.body?.riotId != null ? String(req.body.riotId) : null;
-      playerId = store.upsertPlayer(name, riotId).id;
-    }
-    store.joinScrim(scrimId, playerId);
-    ok(res, { scrim: store.getScrim(scrimId), roster: store.scrimRoster(scrimId) });
+    const ids = (req.body?.playerIds as string[]) || [];
+    ok(res, store.shuffle(ids));
   } catch (e) {
     fail(res, e);
   }
-});
-
-app.post('/api/scrims/:id/leave', (req, res) => {
-  try {
-    const scrimId = Number(req.params.id);
-    store.leaveScrim(scrimId, String(req.body?.playerId || ''));
-    ok(res, { scrim: store.getScrim(scrimId), roster: store.scrimRoster(scrimId) });
-  } catch (e) {
-    fail(res, e);
-  }
-});
-
-app.post('/api/scrims/:id/balance', (req, res) => {
-  try {
-    const scrimId = Number(req.params.id);
-    const balance = store.balanceScrim(scrimId);
-    ok(res, { balance, roster: store.scrimRoster(scrimId) });
-  } catch (e) {
-    fail(res, e);
-  }
-});
-
-app.post('/api/scrims/:id/shuffle', (req, res) => {
-  try {
-    const scrimId = Number(req.params.id);
-    store.shuffleScrim(scrimId);
-    ok(res, { roster: store.scrimRoster(scrimId) });
-  } catch (e) {
-    fail(res, e);
-  }
-});
-
-app.post('/api/scrims/:id/close', (req, res) => {
-  store.closeScrim(Number(req.params.id));
-  ok(res, store.getScrim(Number(req.params.id)));
 });
 
 app.post('/api/matches', async (req, res) => {
   try {
     const code = String(req.body?.code || '');
-    const scrimId = req.body?.scrimId != null ? Number(req.body.scrimId) : null;
     const matchId = normalizeMatchId(code);
 
     if (!hasRiotKey()) {
@@ -159,7 +86,6 @@ app.post('/api/matches', async (req, res) => {
 
     store.saveMatch({
       matchId: match.metadata.matchId,
-      scrimId,
       gameMode: match.info.gameMode,
       durationSec: match.info.gameDuration,
       wonTeam: winTeam,
@@ -179,6 +105,14 @@ app.post('/api/matches', async (req, res) => {
 });
 
 app.get('/api/matches', (_req, res) => ok(res, store.listMatches()));
+app.get('/api/matches/:id', (req, res) => {
+  const detail = store.matchDetail(req.params.id!);
+  if (!detail) {
+    fail(res, '경기 없음', 404);
+    return;
+  }
+  ok(res, detail);
+});
 app.get('/api/leaderboard', (_req, res) => ok(res, store.leaderboard()));
 
 app.listen(port, () => {
