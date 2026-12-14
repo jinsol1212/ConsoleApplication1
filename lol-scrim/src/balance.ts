@@ -1,7 +1,6 @@
-/** 내전 팀 밸런스: 전적 점수 합 차이 최소인 분할 찾기 */
-
 export type RatedPlayer = {
-  userId: string;
+  id: string;
+  name: string;
   rating: number;
   games: number;
 };
@@ -14,7 +13,6 @@ export type BalanceResult = {
   diff: number;
 };
 
-/** 승률·KDA 기반 점수. 전적 없으면 기본 1000 */
 export function ratingFromStats(s: {
   games: number;
   wins: number | null;
@@ -31,17 +29,12 @@ export function ratingFromStats(s: {
   const assists = s.assists || 0;
   const wr = wins / games;
   const kda = deaths === 0 ? kills + assists : (kills + assists) / deaths;
-  // 경험 근처: 승률 50% + KDA 3 ≈ 1000
   const score = 700 + wr * 400 + Math.min(kda, 8) * 37.5;
-  // 표본 적으면 1000으로 살짝 당김
   const trust = Math.min(games / 5, 1);
   return Math.round(1000 * (1 - trust) + score * trust);
 }
 
-/**
- * size = floor(n/2) 인 team1 부분집합 중 |sum1-sum2| 최소.
- * n<=20 (내전 상한). 동점이면 그중 랜덤.
- */
+/** size = floor(n/2) team1 분할 중 |sum1-sum2| 최소. 동점이면 랜덤 */
 export function partitionBalanced(players: RatedPlayer[]): BalanceResult {
   const n = players.length;
   if (n < 2) {
@@ -52,8 +45,8 @@ export function partitionBalanced(players: RatedPlayer[]): BalanceResult {
   const total = players.reduce((a, p) => a + p.rating, 0);
   let bestDiff = Infinity;
   const bestMasks: number[] = [];
-
   const limit = 1 << n;
+
   for (let mask = 0; mask < limit; mask++) {
     let bits = 0;
     let sum1 = 0;
@@ -84,4 +77,14 @@ export function partitionBalanced(players: RatedPlayer[]): BalanceResult {
   const sum1 = team1.reduce((a, p) => a + p.rating, 0);
   const sum2 = team2.reduce((a, p) => a + p.rating, 0);
   return { team1, team2, sum1, sum2, diff: Math.abs(sum1 - sum2) };
+}
+
+export function shuffleTeams<T>(players: T[]): { team1: T[]; team2: T[] } {
+  const arr = [...players];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+  }
+  const half = Math.ceil(arr.length / 2);
+  return { team1: arr.slice(0, half), team2: arr.slice(half) };
 }

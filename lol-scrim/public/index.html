@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>롤 내전</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="top">
+        <div>
+          <p class="eyebrow">lol-scrim</p>
+          <h1>롤 내전</h1>
+        </div>
+        <p id="riotStatus" class="status">Riot API …</p>
+      </header>
+
+      <main class="grid">
+        <section class="panel">
+          <h2>내전 모집</h2>
+          <form id="createForm" class="row">
+            <input name="title" placeholder="제목 (롤 내전)" />
+            <input name="capacity" type="number" min="2" max="20" value="10" title="인원" />
+            <button type="submit">새 내전</button>
+          </form>
+
+          <div id="scrimMeta" class="meta muted">열린 내전 없음</div>
+
+          <form id="joinForm" class="row">
+            <input name="name" placeholder="닉네임" required />
+            <input name="riotId" placeholder="라이엇ID (닉#태그)" />
+            <button type="submit">참가</button>
+          </form>
+
+          <div class="actions">
+            <button type="button" id="btnBalance" class="primary">밸런스</button>
+            <button type="button" id="btnShuffle">랜덤</button>
+            <button type="button" id="btnClose" class="danger">마감</button>
+            <button type="button" id="btnRefresh">새로고침</button>
+          </div>
+
+          <div id="balanceInfo" class="meta"></div>
+          <div class="teams">
+            <div>
+              <h3>블루</h3>
+              <ul id="team1"></ul>
+            </div>
+            <div>
+              <h3>레드</h3>
+              <ul id="team2"></ul>
+            </div>
+            <div>
+              <h3>미배정</h3>
+              <ul id="unassigned"></ul>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>경기 저장</h2>
+          <form id="matchForm" class="row">
+            <input name="code" placeholder="KR_7123456789" required />
+            <button type="submit">Riot에서 가져오기</button>
+          </form>
+          <pre id="matchResult" class="log"></pre>
+
+          <h2>랭킹</h2>
+          <ol id="leaderboard"></ol>
+
+          <h2>최근 경기</h2>
+          <ul id="matches" class="plain"></ul>
+        </section>
+      </main>
+    </div>
+    <script src="/app.js"></script>
+  </body>
+</html>
