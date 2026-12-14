@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { partitionBalanced, ratingFromStats } from './balance.js';
 
 const dataDir = path.resolve('data');
 fs.mkdirSync(dataDir, { recursive: true });
@@ -153,21 +154,13 @@ export const store = {
     db.prepare(`UPDATE scrims SET status = 'closed' WHERE id = ?`).run(scrimId);
   },
 
-  shuffleTeams(scrimId: number): ScrimPlayer[] {
-    const players = [...store.listPlayers(scrimId)];
-    for (let i = players.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [players[i], players[j]] = [players[j], players[i]];
-    }
-    const half = Math.ceil(players.length / 2);
+  assignTeams(scrimId: number, teams: Map<string, 1 | 2>): ScrimPlayer[] {
     const upd = db.prepare(`UPDATE scrim_players SET team = ? WHERE scrim_id = ? AND user_id = ?`);
     db.exec('BEGIN');
     try {
-      players.forEach((p, i) => {
-        const team = i < half ? 1 : 2;
-        p.team = team;
-        upd.run(team, scrimId, p.user_id);
-      });
+      for (const [userId, team] of teams) {
+        upd.run(team, scrimId, userId);
+      }
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
@@ -175,6 +168,37 @@ export const store = {
     }
     return store.listPlayers(scrimId);
   },
+
+  shuffleTeams(scrimId: number): ScrimPlayer[] {
+    const players = [...store.listPlayers(scrimId)];
+    for (let i = players.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [players[i], players[j]] = [players[j], players[i]];
+    }
+    const half = Math.ceil(players.length / 2);
+    const teams = new Map<string, 1 | 2>();
+    players.forEach((p, i) => teams.set(p.user_id, i < half ? 1 : 2));
+    return store.assignTeams(scrimId, teams);
+  },
+
+  balanceTeams(scrimId: number, guildId: string) {
+    const players = store.listPlayers(scrimId);
+    const rated = players.map((p) => {
+      const s = store.playerStats(guildId, p.user_id);
+      return {
+        userId: p.user_id,
+        rating: ratingFromStats(s),
+        games: s.games || 0,
+      };
+    });
+    const result = partitionBalanced(rated);
+    const teams = new Map<string, 1 | 2>();
+    for (const p of result.team1) teams.set(p.userId, 1);
+    for (const p of result.team2) teams.set(p.userId, 2);
+    const assigned = store.assignTeams(scrimId, teams);
+    return { players: assigned, ...result };
+  },
+
 
   linkRiot(guildId: string, userId: string, gameName: string, tagLine: string, puuid?: string) {
     db.prepare(
