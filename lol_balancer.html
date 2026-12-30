@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>롤 내전 자동 밸런싱 v3.10</title>
+<title>롤 내전 자동 밸런싱 v3.11</title>
 <style>
 :root {
   --bg: #0b1220;
@@ -114,7 +114,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.10 · 맞라인 점수 우선 · 팀 총합 차선 · 기호 값 반영</div>
+    <div class="sub">v3.11 · 맞라인 점수 우선 · 기호는 두 점수 합쳐 재분배</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -185,7 +185,7 @@ td input, td select { width: 100%; min-width: 48px; }
       <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
       <h3 style="margin-top:12px">기호로 맞라인 입력</h3>
       <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt;8 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt;5 시우</code><br>
-      <code>=</code> 맞라인 가능, 값 0. <code>&gt;</code> <code>&lt;</code> 는 적은 값만큼 밀리지만 맞라인 가능. 양 선수 점수 차에 그 값을 반영합니다.</p>
+      <code>=</code> 맞라인 가능, 두 점수를 같게 나눔. <code>&gt;</code> <code>&lt;</code> 는 두 점수를 합친 뒤 적은 값만큼만 차이 나게 다시 나눔. 예: 48과 26에 <code>&gt;5</code> 이면 39.5와 34.5.</p>
       <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 >3 은찬"></textarea>
       <button class="pri" id="btnMuText">기호 상성 반영</button>
       <table>
@@ -494,7 +494,10 @@ td input, td select { width: 100%; min-width: 48px; }
     const rawA = practical(pa, lane), rawB = practical(pb, lane);
     const mu = explicitMatchup(lane, pa.id, pb.id);
     if (mu) {
-      return { a: rawA, b: rawB, gap: Math.abs((rawA - rawB) - mu.val), rawA, rawB, rel: mu.rel };
+      const sum = rawA + rawB;
+      const a = (sum + mu.val) / 2;
+      const b = (sum - mu.val) / 2;
+      return { a, b, gap: Math.abs(a - b), rawA, rawB, rel: mu.rel };
     }
     const sa = rawA + matchupBonus(lane, pa.id, pb.id);
     return { a: sa, b: rawB, gap: Math.abs(sa - rawB), rawA, rawB, rel: "" };
@@ -782,13 +785,15 @@ td input, td select { width: 100%; min-width: 48px; }
     $("capVal").textContent = state.hardCap;
   }
 
+  function fmtScore(n) {
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  }
   function scoreLabel(pl, lane, opp) {
     const raw = practical(pl, lane);
     if (!opp) return String(raw);
-    const mu = explicitMatchup(lane, pl.id, opp.id);
-    if (!mu) return String(raw);
-    const adj = mu.val < 0 ? raw - mu.val : raw;
-    return raw + " (" + adj + ")";
+    const pair = lanePair(lane, pl, opp);
+    if (!pair.rel) return String(raw);
+    return fmtScore(raw) + " (" + fmtScore(pair.a) + ")";
   }
   function teamHtml(assign, side, clickable, opp) {
     return LANES.map(lane => {
