@@ -208,10 +208,6 @@ td input, td select { width: 100%; min-width: 48px; }
         <input type="file" id="importFile" accept="application/json" hidden>
         <button class="bad" id="btnReset">초기 20인 리셋</button>
       </div>
-      <h3>라인 맞대결 기호 입력</h3>
-      <p class="muted">선수 DB에서도 동일하게 입력합니다. <code>&gt;</code> <code>&lt;</code> 뒤에는 값을 적습니다. 예: <code>미드 진솔 &gt;8 시우</code></p>
-      <textarea id="dbMuText" rows="4" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔"></textarea>
-      <button id="btnDbMuText" style="margin-bottom:8px">DB에서 맞라인 반영</button>
       <div style="overflow:auto">
         <table>
           <thead>
@@ -733,7 +729,15 @@ td input, td select { width: 100%; min-width: 48px; }
       ranked.push(best);
     }
     ranked.sort((x, y) => laneFirstCmp(x.ev, y.ev, opt));
-    lastResults = ranked.slice(0, 3);
+    const seen = new Set();
+    lastResults = [];
+    for (const r of ranked) {
+      const key = LANES.map(l => [r.assignA[l].id, r.assignB[l].id].sort().join("/")).join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lastResults.push(r);
+      if (lastResults.length === 3) break;
+    }
     const anyCapOk = !opt.hardCap || ranked.some(r => r.ev.hardHits === 0);
     $("capBanner").classList.toggle("on", opt.hardCap && !anyCapOk);
     $("runInfo").textContent = "126분할 계산 " + Math.round(performance.now() - t0) + "ms";
@@ -778,10 +782,18 @@ td input, td select { width: 100%; min-width: 48px; }
     $("capVal").textContent = state.hardCap;
   }
 
-  function teamHtml(assign, side, clickable) {
+  function scoreLabel(pl, lane, opp) {
+    const raw = practical(pl, lane);
+    if (!opp) return String(raw);
+    const mu = explicitMatchup(lane, pl.id, opp.id);
+    if (!mu) return String(raw);
+    const adj = mu.val < 0 ? raw - mu.val : raw;
+    return raw + " (" + adj + ")";
+  }
+  function teamHtml(assign, side, clickable, opp) {
     return LANES.map(lane => {
       const pl = assign[lane];
-      const sc = practical(pl, lane);
+      const sc = scoreLabel(pl, lane, opp && opp[lane]);
       const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
       return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}" ${clickable ? 'draggable="true"' : ""}>
         <span><span class="lane">${LANE_KO[lane]}</span> ${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
@@ -811,8 +823,8 @@ td input, td select { width: 100%; min-width: 48px; }
         <h3>${i + 1}안</h3>
         <div class="metrics">${metricsHtml(r.ev)}</div>
         <div class="teams">
-          <div class="team a"><b>A팀 Base ${r.ev.baseA}</b>${teamHtml(r.assignA, "A", false)}</div>
-          <div class="team b"><b>B팀 Base ${r.ev.baseB}</b>${teamHtml(r.assignB, "B", false)}</div>
+          <div class="team a"><b>A팀 Base ${r.ev.baseA}</b>${teamHtml(r.assignA, "A", false, r.assignB)}</div>
+          <div class="team b"><b>B팀 Base ${r.ev.baseB}</b>${teamHtml(r.assignB, "B", false, r.assignA)}</div>
         </div>
         <div class="row" style="margin-top:8px">
           <button data-pick="${i}">이 안 선택 / 직접 조정</button>
@@ -860,8 +872,8 @@ td input, td select { width: 100%; min-width: 48px; }
     $("holdBar").classList.toggle("on", !!held);
     $("holdBar").textContent = held ? "집음: " + displayName(held) + " · 원하는 칸에 놓거나 클릭하세요" : "";
     $("adjTeams").innerHTML = `
-      <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true)}</div>
-      <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true)}</div>`;
+      <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true, current.assignB)}</div>
+      <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true, current.assignA)}</div>`;
     $("adjMetrics").innerHTML = metricsHtml(liveEval());
   }
 
@@ -943,8 +955,8 @@ td input, td select { width: 100%; min-width: 48px; }
         </div>`;
       }).join("");
       $("eloMatch").innerHTML = `<div class="teams">
-        <div class="team a"><b>A팀</b>${teamHtml(confirmed.assignA, "A", false)}</div>
-        <div class="team b"><b>B팀</b>${teamHtml(confirmed.assignB, "B", false)}</div>
+        <div class="team a"><b>A팀</b>${teamHtml(confirmed.assignA, "A", false, confirmed.assignB)}</div>
+        <div class="team b"><b>B팀</b>${teamHtml(confirmed.assignB, "B", false, confirmed.assignA)}</div>
       </div>`;
       const tens = matchPlayers();
       $("mvpSel").innerHTML = `<option value="">선택 안 함</option>` + tens.map(pl =>
@@ -1337,7 +1349,6 @@ td input, td select { width: 100%; min-width: 48px; }
     else alert("맞라인 " + result.ok + "건 반영");
   }
   $("btnMuText").onclick = () => commitMatchupText("muText");
-  $("btnDbMuText").onclick = () => commitMatchupText("dbMuText");
   $("muBody").addEventListener("click", e => {
     const i = e.target.dataset.mudel;
     if (i == null) return;
