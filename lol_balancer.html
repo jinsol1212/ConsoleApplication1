@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>롤 내전 자동 밸런싱 v3.5</title>
+<style>
+:root {
+  --bg: #0b1220;
+  --panel: #121a2b;
+  --panel2: #182338;
+  --line: #2a3a58;
+  --text: #e8eef8;
+  --muted: #93a4c3;
+  --gold: #d4b15a;
+  --blue: #3b82f6;
+  --red: #ef4444;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --bad: #f87171;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: "Pretendard", "Noto Sans KR", sans-serif; }
+body { min-height: 100vh; }
+header {
+  padding: 16px 20px 8px;
+  border-bottom: 1px solid var(--line);
+  display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: end;
+}
+h1 { margin: 0; font-size: 20px; letter-spacing: -0.02em; }
+.sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.tabs { display: flex; gap: 6px; padding: 10px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs button, button, select, input, textarea {
+  font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 8px;
+}
+.tabs button { padding: 8px 12px; cursor: pointer; }
+.tabs button.on { background: #243656; border-color: var(--gold); color: var(--gold); }
+main { padding: 16px 20px 40px; }
+.tab { display: none; }
+.tab.on { display: block; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px;
+}
+.grow { flex: 1; min-width: 280px; }
+h2 { margin: 0 0 10px; font-size: 15px; }
+h3 { margin: 0 0 8px; font-size: 13px; color: var(--gold); }
+label { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+input[type="text"], input[type="number"], select, textarea { padding: 6px 8px; }
+input[type="range"] { width: 140px; }
+button { padding: 7px 10px; cursor: pointer; }
+button.pri { background: #1d4ed8; border-color: #2563eb; }
+button.ok { background: #065f46; border-color: #059669; }
+button.bad { background: #7f1d1d; border-color: #b91c1c; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+.muted { color: var(--muted); font-size: 12px; }
+.banner {
+  display: none; margin: 10px 0; padding: 10px 12px; border-radius: 8px;
+  background: #3b2a10; border: 1px solid #b45309; color: #fde68a; font-size: 13px;
+}
+.banner.on { display: block; }
+.pool { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.pchip {
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--panel2); cursor: pointer;
+}
+.pchip.on { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.pchip .nm { font-weight: 700; }
+.tier { display: inline-block; min-width: 18px; text-align: center; border-radius: 4px; padding: 0 5px; font-size: 11px; font-weight: 700; }
+.tM { background: #7c3aed; } .tD { background: #2563eb; } .tE { background: #059669; }
+.tP { background: #0e7490; } .tG { background: #a16207; } .tS { background: #64748b; }
+.opts { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.opts label { color: var(--text); }
+.results { display: grid; gap: 10px; margin-top: 12px; }
+.match {
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel2);
+}
+.match.sel { border-color: var(--gold); }
+.metrics { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
+.metrics b { color: var(--text); }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.team { border-radius: 8px; padding: 8px; }
+.team.a { background: #13233f; }
+.team.b { background: #3f1717; }
+.slot {
+  display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px;
+}
+.slot:hover { background: rgba(255,255,255,0.06); }
+.slot.pick { outline: 1px solid var(--gold); }
+.slot .off { color: var(--bad); }
+.lane { color: var(--muted); width: 36px; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: middle; }
+#tab-db table { min-width: 1280px; }
+#tab-db th, #tab-db td { white-space: nowrap; }
+#tab-db td.score { white-space: normal; min-width: 240px; }
+th { color: var(--muted); font-weight: 600; }
+td input, td select { width: 100%; min-width: 48px; }
+.score { font-variant-numeric: tabular-nums; }
+.hist { display: grid; gap: 8px; }
+.fliprow { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+@media (max-width: 800px) {
+  .teams { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>10인 롤 내전 자동 밸런싱</h1>
+    <div class="sub">v3.5 · 126분할 · 제곱 보정 · Fast-Elo · localStorage</div>
+  </div>
+  <div class="muted" id="saveState">저장 대기</div>
+</header>
+<nav class="tabs">
+  <button data-tab="match" class="on">1. 자동 매칭기</button>
+  <button data-tab="mu">2. 상성 관리</button>
+  <button data-tab="db">3. 선수 DB 관리</button>
+  <button data-tab="elo">4. 경기 기록 & Fast-Elo</button>
+</nav>
+<main>
+  <section id="tab-match" class="tab on">
+    <div class="row">
+      <div class="card grow">
+        <h2>참가 선수 선택 <span class="muted" id="selCount">0 / 10</span></h2>
+        <div class="row" style="margin-bottom:8px">
+          <input type="text" id="q" placeholder="이름 / 라인 검색">
+          <select id="tierFilter">
+            <option value="">티어 전체</option>
+            <option>M</option><option>D</option><option>E</option>
+            <option>P</option><option>G</option><option>S</option>
+          </select>
+          <button id="btnTop10">상위 10명</button>
+          <button id="btnRand10">랜덤 10명</button>
+          <button id="btnClear">해제</button>
+        </div>
+        <div class="pool" id="pool"></div>
+      </div>
+      <div class="card" style="width:320px; max-width:100%">
+        <h2>매칭 기준</h2>
+        <div class="opts" id="opts"></div>
+        <div style="margin-top:10px">
+          <label>맞라인 Hard Cap <b id="capVal">15</b>점
+            <input type="range" id="hardCap" min="8" max="30" value="15">
+          </label>
+        </div>
+        <div style="margin-top:12px">
+          <button class="pri" id="btnRun">최적 대진표 3안 계산</button>
+        </div>
+        <div class="muted" id="runInfo" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <div class="banner" id="capBanner">Hard Cap을 만족하는 조합이 없습니다. 근접 최적안을 표시합니다.</div>
+    <div class="results" id="results"></div>
+    <div class="card" id="adjuster" style="display:none; margin-top:12px">
+      <h2>🛠 직접 조정</h2>
+      <div class="muted">선수를 클릭한 뒤 다른 슬롯을 클릭하면 즉시 교대합니다. 지표는 실시간 재계산됩니다.</div>
+      <div class="fliprow" id="flipRow"></div>
+      <div class="teams" id="adjTeams"></div>
+      <div class="metrics" id="adjMetrics"></div>
+      <div class="row">
+        <button id="btnRestore">원본 복원</button>
+        <button class="ok" id="btnConfirm">이 대진 확정</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-mu" class="tab">
+    <div class="card">
+      <h2>라인별 상성 등록</h2>
+      <div class="row">
+        <label>라인 <select id="muLane"></select></label>
+        <label>선수 A <select id="muA"></select></label>
+        <label>선수 B <select id="muB"></select></label>
+        <label>A 기준 보정치 <input type="number" id="muVal" min="-15" max="15" value="0"></label>
+        <label>메모 <input type="text" id="muMemo" placeholder="메모"></label>
+        <button class="pri" id="btnMuAdd">등록</button>
+      </div>
+      <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수.</p>
+      <table>
+        <thead><tr><th>라인</th><th>A</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
+        <tbody id="muBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-db" class="tab">
+    <div class="card">
+      <h2>선수 DB</h2>
+      <div class="row" style="margin-bottom:8px">
+        <button class="pri" id="btnAddP">신규 선수 추가</button>
+        <button id="btnExport">JSON 내보내기</button>
+        <button id="btnImport">JSON 불러오기</button>
+        <input type="file" id="importFile" accept="application/json" hidden>
+        <button class="bad" id="btnReset">초기 20인 리셋</button>
+      </div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>이름</th><th>티어</th><th>Base</th><th>주/부</th><th>소통</th><th>오더</th>
+              <th>TOP%</th><th>JGL%</th><th>MID%</th><th>BOT%</th><th>SUP%</th>
+              <th>실전점수</th><th>판수</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="dbBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-elo" class="tab">
+    <div class="card">
+      <h2>확정 대진 결과 입력</h2>
+      <div id="eloMatch" class="muted">자동 매칭기에서 대진을 확정하세요.</div>
+      <div id="eloForm" style="display:none">
+        <div class="row" style="margin:8px 0">
+          <label>승리 팀
+            <select id="winner">
+              <option value="A">A팀</option>
+              <option value="B">B팀</option>
+            </select>
+          </label>
+        </div>
+        <div id="laneResults"></div>
+        <button class="ok" id="btnApplyElo">Fast-Elo 반영</button>
+      </div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>누적 경기 기록</h2>
+      <button class="bad" id="btnUndo">최근 경기 되돌리기</button>
+      <div class="hist" id="hist" style="margin-top:8px"></div>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  const STORE_KEY = "lol_balancer_20p_v3";
+  const LANES = ["TOP", "JGL", "MID", "BOT", "SUP"];
+  const LANE_KO = { TOP: "탑", JGL: "정글", MID: "미드", BOT: "원딜", SUP: "서폿" };
+  const WEIGHTS = { TOP: 0.75, JGL: 1.25, MID: 1.30, BOT: 1.0, SUP: 1.0 };
+  const OPT_DEFS = [
+    ["total3", "총점 차 ≤ 3점 우선", true],
+    ["hardCap", "맞라인 최대 격차 상한 (Hard Cap)", true],
+    ["laneW", "라인 가중치 적용", true],
+    ["botDuo", "바텀(BOT+SUP) 2:2 듀오 평가", true],
+    ["jglInit", "정글 주도권 연동 체크", true],
+    ["orderSplit", "오더(O) 양 팀 분산 배치", true],
+    ["tierBlock", "고티어(M) ↔ 저티어(S/G) 맞라인 차단", true],
+    ["matchup", "등록된 상성(Matchup) 반영", true]
+  ];
+
+  const DEFAULT_PLAYERS = [
+    p("p01","진솔","M",65,"올/올",90,"O",{TOP:100,JGL:80,MID:100,BOT:75,SUP:100}),
+    p("p02","건민","M",65,"원딜/올",65,"-",{TOP:60,JGL:50,MID:60,BOT:100,SUP:50}),
+    p("p03","지성","M",65,"서폿/정글",90,"O",{TOP:90,JGL:100,MID:80,BOT:80,SUP:100}),
+    p("p04","시우","M",65,"정글/미드",80,"O",{TOP:75,JGL:100,MID:90,BOT:80,SUP:60}),
+    p("p05","우성","D",48,"미드/서폿",80,"O",{TOP:70,JGL:45,MID:100,BOT:40,SUP:90}),
+    p("p06","은찬","D",48,"서폿/올",65,"-",{TOP:40,JGL:40,MID:40,BOT:40,SUP:100}),
+    p("p07","호준","D",48,"정글/올",75,"O",{TOP:85,JGL:100,MID:95,BOT:70,SUP:80}),
+    p("p08","형서","D",48,"미드/서폿",50,"X",{TOP:80,JGL:85,MID:100,BOT:75,SUP:90}),
+    p("p09","건우","D",48,"탑/올",70,"-",{TOP:100,JGL:70,MID:85,BOT:65,SUP:65}),
+    p("p10","희찬","D",48,"탑/서폿",70,"-",{TOP:100,JGL:65,MID:65,BOT:65,SUP:70}),
+    p("p11","정준","E",36,"탑/올",65,"-",{TOP:100,JGL:90,MID:80,BOT:70,SUP:75}),
+    p("p12","형찬","E",36,"원딜/서폿",60,"X",{TOP:60,JGL:50,MID:65,BOT:100,SUP:85}),
+    p("p13","서준","E",36,"원딜/서폿",50,"X",{TOP:50,JGL:40,MID:50,BOT:100,SUP:75}),
+    p("p14","규민","E",36,"탑/올",40,"X",{TOP:100,JGL:75,MID:80,BOT:80,SUP:90}),
+    p("p15","민재","E",36,"정글/원딜",70,"-",{TOP:80,JGL:100,MID:75,BOT:95,SUP:75}),
+    p("p16","윤성","P",26,"정글/미드",60,"-",{TOP:70,JGL:100,MID:100,BOT:50,SUP:30}),
+    p("p17","승민","P",26,"정글/탑",80,"O",{TOP:90,JGL:100,MID:75,BOT:50,SUP:100}),
+    p("p18","민성","G",16,"정글/미드",65,"X",{TOP:90,JGL:100,MID:90,BOT:70,SUP:70}),
+    p("p19","강민","G",16,"정글/올",80,"O",{TOP:70,JGL:100,MID:50,BOT:25,SUP:70}),
+    p("p20","경빈","S",10,"미드/원딜",65,"X",{TOP:77,JGL:45,MID:100,BOT:100,SUP:71})
+  ];
+
+  function p(id, name, tier, base, roles, comm, order, pct) {
+    return { id, name, tier, base, roles, comm, order, pct, games: 0, wins: 0, losses: 0 };
+  }
+
+  const PERMS = [];
+  (function buildPerms() {
+    const a = [0,1,2,3,4];
+    (function rec(l) {
+      if (l === 5) { PERMS.push(a.slice()); return; }
+      for (let i = l; i < 5; i++) {
+        const t = a[l]; a[l] = a[i]; a[i] = t;
+        rec(l + 1);
+        a[i] = a[l]; a[l] = t;
+      }
+    })(0);
+  })();
+
+  let state = loadState();
+  let selected = new Set();
+  let lastResults = [];
+  let current = null;
+  let original = null;
+  let picked = null;
+  let confirmed = null;
+
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+  function practical(pl, lane) {
+    const pct = Number(pl.pct[lane]) || 0;
+    return Math.round(Number(pl.base) * Math.pow(pct / 100, 2));
+  }
+  function offset(pl, lane) { return practical(pl, lane) - Number(pl.base); }
+  function byId(id) { return state.players.find(x => x.id === id); }
+  function uid() { return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function defaultState() {
+    return {
+      players: clone(DEFAULT_PLAYERS),
+      matchups: [],
+      history: [],
+      options: Object.fromEntries(OPT_DEFS.map(o => [o[0], o[2]])),
+      hardCap: 15
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return defaultState();
+      const data = JSON.parse(raw);
+      if (!data || !Array.isArray(data.players)) return defaultState();
+      const base = defaultState();
+      return {
+        players: data.players,
+        matchups: Array.isArray(data.matchups) ? data.matchups : [],
+        history: Array.isArray(data.history) ? data.history : [],
+        options: Object.assign(base.options, data.options || {}),
+        hardCap: clamp(Number(data.hardCap) || 15, 8, 30)
+      };
+    } catch (e) {
+      return defaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        players: state.players,
+        matchups: state.matchups,
+        history: state.history,
+        options: state.options,
+        hardCap: state.hardCap
+      }));
+      $("saveState").textContent = "저장됨 " + new Date().toLocaleTimeString("ko-KR");
+    } catch (e) {
+      $("saveState").textContent = "저장 실패: " + e.message;
+    }
+  }
+
+  function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
+
+  const ROLE_MAP = { 탑: "TOP", 정글: "JGL", 미드: "MID", 원딜: "BOT", 서폿: "SUP", 올: "ALL" };
+  function roleParts(pl) {
+    const parts = String(pl.roles || "").split("/");
+    return { main: ROLE_MAP[parts[0]] || "", sub: ROLE_MAP[parts[1]] || "" };
+  }
+  function roleCostOne(pl, lane) {
+    const { main, sub } = roleParts(pl);
+    if (main === lane) return 0;
+    if (main === "ALL") return 12;
+    if (sub === lane) return 28;
+    if (sub === "ALL") return 40;
+    return 180;
+  }
+  function roleFitLabel(pl, lane) {
+    const { main, sub } = roleParts(pl);
+    if (main === lane) return "주";
+    if (main === "ALL") return "올";
+    if (sub === lane) return "부";
+    if (sub === "ALL") return "올";
+    return "비주";
+  }
+
+  function matchupBonus(lane, idA, idB) {
+    if (!state.options.matchup) return 0;
+    for (const m of state.matchups) {
+      if (m.lane !== lane) continue;
+      if (m.a === idA && m.b === idB) return Number(m.val) || 0;
+      if (m.a === idB && m.b === idA) return -(Number(m.val) || 0);
+    }
+    return 0;
+  }
+
+  function evaluate(assignA, assignB, opt) {
+    const gaps = {};
+    let sse = 0, maxGap = 0, hardHits = 0, tierHits = 0;
+    let sumA = 0, sumB = 0;
+    for (const lane of LANES) {
+      const pa = assignA[lane], pb = assignB[lane];
+      const sa = practical(pa, lane) + matchupBonus(lane, pa.id, pb.id);
+      const sb = practical(pb, lane);
+      const gap = Math.abs(sa - sb);
+      gaps[lane] = { a: sa, b: sb, gap, rawA: practical(pa, lane), rawB: practical(pb, lane) };
+      const w = opt.laneW ? WEIGHTS[lane] : 1;
+      sse += w * gap * gap;
+      if (gap > maxGap) maxGap = gap;
+      if (opt.hardCap && gap > opt.cap) hardHits++;
+      sumA += practical(pa, lane);
+      sumB += practical(pb, lane);
+      const low = t => t === "S" || t === "G";
+      if (opt.tierBlock && ((pa.tier === "M" && low(pb.tier)) || (pb.tier === "M" && low(pa.tier)))) tierHits++;
+    }
+    const totalDiff = Math.abs(sumA - sumB);
+    const botA = practical(assignA.BOT, "BOT") + practical(assignA.SUP, "SUP");
+    const botB = practical(assignB.BOT, "BOT") + practical(assignB.SUP, "SUP");
+    const botDiff = Math.abs(botA - botB);
+    const midAdvA = gaps.MID.a >= gaps.MID.b;
+    const midAdvB = gaps.MID.b >= gaps.MID.a;
+    const botAdvA = botA >= botB;
+    const botAdvB = botB >= botA;
+    const jglA = midAdvA || botAdvA;
+    const jglB = midAdvB || botAdvB;
+    const orderA = LANES.filter(l => assignA[l].order === "O").length;
+    const orderB = LANES.filter(l => assignB[l].order === "O").length;
+    const commA = LANES.reduce((s, l) => s + Number(assignA[l].comm || 0), 0) / 5;
+    const commB = LANES.reduce((s, l) => s + Number(assignB[l].comm || 0), 0) / 5;
+    const commDiff = Math.abs(commA - commB);
+
+    let roleCost = 0, offRole = 0;
+    for (const lane of LANES) {
+      const ca = roleCostOne(assignA[lane], lane), cb = roleCostOne(assignB[lane], lane);
+      roleCost += ca + cb;
+      if (ca >= 180) offRole++;
+      if (cb >= 180) offRole++;
+    }
+
+    let penalty = sse + commDiff * 1.5 + roleCost + offRole * 500;
+    if (opt.total3) penalty += Math.max(0, totalDiff - 3) * 10;
+    else penalty += totalDiff * 2;
+    if (opt.hardCap && hardHits) penalty += 800 * hardHits + 40 * Math.max(0, maxGap - opt.cap);
+    if (opt.botDuo) penalty += botDiff * botDiff * 0.6;
+    if (opt.jglInit && !(jglA && jglB)) penalty += 90;
+    if (opt.orderSplit && (orderA === 0 || orderB === 0) && (orderA + orderB) > 0) penalty += 140;
+    if (opt.tierBlock) penalty += tierHits * 2000;
+
+    return {
+      penalty, sse, maxGap, totalDiff, sumA, sumB, botDiff, botA, botB,
+      jglA, jglB, orderA, orderB, commA, commB, commDiff, hardHits, tierHits, gaps, roleCost, offRole
+    };
+  }
+
+  function assignFromPerm(team, perm) {
+    const out = {};
+    LANES.forEach((lane, i) => { out[lane] = team[perm[i]]; });
+    return out;
+  }
+
+  function teamRoleCost(team, perm) {
+    let c = 0;
+    for (let i = 0; i < 5; i++) c += roleCostOne(team[perm[i]], LANES[i]);
+    return c;
+  }
+  function viablePerms(team) {
+    let min = Infinity;
+    const costs = PERMS.map(perm => {
+      const c = teamRoleCost(team, perm);
+      if (c < min) min = c;
+      return c;
+    });
+    const out = [];
+    for (let i = 0; i < PERMS.length; i++) if (costs[i] <= min + 28) out.push(PERMS[i]);
+    return out;
+  }
+
+  function bestAssign(teamA, teamB, opt) {
+    const permsA = viablePerms(teamA);
+    const permsB = viablePerms(teamB);
+    let best = null;
+    for (let i = 0; i < permsA.length; i++) {
+      const a = assignFromPerm(teamA, permsA[i]);
+      for (let j = 0; j < permsB.length; j++) {
+        const b = assignFromPerm(teamB, permsB[j]);
+        const ev = evaluate(a, b, opt);
+        if (!best || ev.penalty < best.ev.penalty) best = { assignA: a, assignB: b, ev };
+      }
+    }
+    return best;
+  }
+
+  function combinations() {
+    const idx = [1,2,3,4,5,6,7,8,9];
+    const out = [];
+    function rec(start, pick) {
+      if (pick.length === 4) {
+        const teamA = [0].concat(pick);
+        const teamB = [];
+        for (let i = 0; i < 10; i++) if (!teamA.includes(i)) teamB.push(i);
+        out.push([teamA, teamB]);
+        return;
+      }
+      for (let i = start; i < idx.length; i++) {
+        pick.push(idx[i]);
+        rec(i + 1, pick);
+        pick.pop();
+      }
+    }
+    rec(0, []);
+    return out;
+  }
+
+  function currentOpt() {
+    return {
+      total3: !!state.options.total3,
+      hardCap: !!state.options.hardCap,
+      laneW: !!state.options.laneW,
+      botDuo: !!state.options.botDuo,
+      jglInit: !!state.options.jglInit,
+      orderSplit: !!state.options.orderSplit,
+      tierBlock: !!state.options.tierBlock,
+      matchup: !!state.options.matchup,
+      cap: state.hardCap
+    };
+  }
+
+  function runMatch() {
+    const ids = [...selected];
+    if (ids.length !== 10) {
+      alert("선수 10명을 선택하세요.");
+      return;
+    }
+    const ten = ids.map(byId);
+    const opt = currentOpt();
+    const splits = combinations();
+    const ranked = [];
+    const t0 = performance.now();
+    for (const [ia, ib] of splits) {
+      const teamA = ia.map(i => ten[i]);
+      const teamB = ib.map(i => ten[i]);
+      const best = bestAssign(teamA, teamB, opt);
+      ranked.push(best);
+    }
+    ranked.sort((x, y) => {
+      if (x.ev.offRole !== y.ev.offRole) return x.ev.offRole - y.ev.offRole;
+      if (opt.hardCap && x.ev.hardHits !== y.ev.hardHits) return x.ev.hardHits - y.ev.hardHits;
+      return x.ev.penalty - y.ev.penalty;
+    });
+    lastResults = ranked.slice(0, 3);
+    const anyCapOk = !opt.hardCap || ranked.some(r => r.ev.hardHits === 0 && r.ev.offRole === ranked[0].ev.offRole);
+    $("capBanner").classList.toggle("on", opt.hardCap && !anyCapOk);
+    $("runInfo").textContent = "126분할 계산 " + Math.round(performance.now() - t0) + "ms";
+    renderResults();
+    selectResult(0);
+  }
+
+  function snapshotAssign(assign) {
+    const out = {};
+    LANES.forEach(l => { out[l] = assign[l].id; });
+    return out;
+  }
+  function hydrate(ids) {
+    const out = {};
+    LANES.forEach(l => { out[l] = byId(ids[l]); });
+    return out;
+  }
+
+  function renderPool() {
+    const q = $("q").value.trim();
+    const tf = $("tierFilter").value;
+    $("pool").innerHTML = state.players.filter(pl => {
+      if (tf && pl.tier !== tf) return false;
+      if (!q) return true;
+      const blob = (pl.name + pl.roles + LANES.map(l => LANE_KO[l]).join("")).toLowerCase();
+      return blob.includes(q.toLowerCase()) || pl.roles.includes(q);
+    }).map(pl => {
+      const on = selected.has(pl.id) ? " on" : "";
+      return `<div class="pchip${on}" data-id="${esc(pl.id)}">
+        <div><span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="nm">${esc(pl.name)}</span> · ${pl.base}</div>
+        <div class="muted">${esc(pl.roles)} · 소통 ${pl.comm} · 오더 ${esc(pl.order)}</div>
+      </div>`;
+    }).join("");
+    $("selCount").textContent = selected.size + " / 10";
+  }
+
+  function renderOpts() {
+    $("opts").innerHTML = OPT_DEFS.map(([k, label]) =>
+      `<label><input type="checkbox" data-opt="${k}" ${state.options[k] ? "checked" : ""}> ${label}</label>`
+    ).join("");
+    $("hardCap").value = state.hardCap;
+    $("capVal").textContent = state.hardCap;
+  }
+
+  function teamHtml(assign, side, clickable) {
+    return LANES.map(lane => {
+      const pl = assign[lane];
+      const sc = practical(pl, lane);
+      const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
+      return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}">
+        <span><span class="lane">${LANE_KO[lane]}</span> ${esc(pl.name)} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
+        <span class="score">${sc}</span>
+      </div>`;
+    }).join("");
+  }
+
+  function metricsHtml(ev) {
+    return `
+      <span>총점 <b>${ev.sumA}</b> vs <b>${ev.sumB}</b> (차 ${ev.totalDiff})</span>
+      <span>최대 격차 <b>${ev.maxGap}</b></span>
+      <span>SSE <b>${ev.sse.toFixed(1)}</b></span>
+      <span>바텀 차 <b>${ev.botDiff}</b></span>
+      <span>정글 주도권 <b>${ev.jglA && ev.jglB ? "양팀 충족" : "미충족"}</b></span>
+      <span>오더 <b>${ev.orderA} / ${ev.orderB}</b></span>
+      <span>소통 평균 <b>${ev.commA.toFixed(1)} / ${ev.commB.toFixed(1)}</b></span>
+      <span>역할비용 <b>${ev.roleCost}</b></span>
+      <span>패널티 <b>${ev.penalty.toFixed(1)}</b></span>`;
+  }
+
+  function renderResults() {
+    $("results").innerHTML = lastResults.map((r, i) => `
+      <div class="match${current && current.idx === i && !current.manual ? " sel" : ""}" data-idx="${i}">
+        <h3>${i + 1}안</h3>
+        <div class="metrics">${metricsHtml(r.ev)}</div>
+        <div class="teams">
+          <div class="team a"><b>A팀 ${r.ev.sumA}</b>${teamHtml(r.assignA, "A", false)}</div>
+          <div class="team b"><b>B팀 ${r.ev.sumB}</b>${teamHtml(r.assignB, "B", false)}</div>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button data-pick="${i}">이 안 선택 / 직접 조정</button>
+        </div>
+      </div>`).join("");
+  }
+
+  function selectResult(i) {
+    const r = lastResults[i];
+    if (!r) return;
+    current = {
+      idx: i,
+      assignA: cloneAssign(r.assignA),
+      assignB: cloneAssign(r.assignB),
+      manual: false
+    };
+    original = {
+      assignA: snapshotAssign(r.assignA),
+      assignB: snapshotAssign(r.assignB)
+    };
+    picked = null;
+    $("adjuster").style.display = "block";
+    renderAdjuster();
+    renderResults();
+  }
+
+  function cloneAssign(a) {
+    const out = {};
+    LANES.forEach(l => { out[l] = a[l]; });
+    return out;
+  }
+
+  function liveEval() {
+    return evaluate(current.assignA, current.assignB, currentOpt());
+  }
+
+  function renderAdjuster() {
+    if (!current) return;
+    $("flipRow").innerHTML = LANES.map(l => `<button data-flip="${l}">${LANE_KO[l]} A↔B</button>`).join("");
+    $("adjTeams").innerHTML = `
+      <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true)}</div>
+      <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true)}</div>`;
+    $("adjMetrics").innerHTML = metricsHtml(liveEval());
+  }
+
+  function swapSlots(s1, l1, s2, l2) {
+    const A = current.assignA, B = current.assignB;
+    const left = s1 === "A" ? A : B;
+    const right = s2 === "A" ? A : B;
+    const tmp = left[l1];
+    left[l1] = right[l2];
+    right[l2] = tmp;
+    current.manual = true;
+    picked = null;
+    renderAdjuster();
+  }
+
+  function renderMatchups() {
+    const opts = state.players.map(pl => `<option value="${esc(pl.id)}">${esc(pl.name)}</option>`).join("");
+    $("muA").innerHTML = opts;
+    $("muB").innerHTML = opts;
+    $("muLane").innerHTML = LANES.map(l => `<option value="${l}">${LANE_KO[l]}</option>`).join("");
+    $("muBody").innerHTML = state.matchups.map((m, i) => {
+      const a = byId(m.a), b = byId(m.b);
+      return `<tr>
+        <td>${LANE_KO[m.lane] || m.lane}</td>
+        <td>${esc(a ? a.name : m.a)}</td>
+        <td>${esc(b ? b.name : m.b)}</td>
+        <td>${m.val}</td>
+        <td>${esc(m.memo || "")}</td>
+        <td><button data-mudel="${i}">삭제</button></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="6" class="muted">등록된 상성 없음</td></tr>`;
+  }
+
+  function scoreCell(pl) {
+    return LANES.map(l => `${practical(pl, l)} (${offset(pl, l)})`).join(" · ");
+  }
+
+  function renderDb() {
+    $("dbBody").innerHTML = state.players.map(pl => `
+      <tr data-id="${esc(pl.id)}">
+        <td><input data-f="name" value="${esc(pl.name)}"></td>
+        <td><select data-f="tier">${["M","D","E","P","G","S"].map(t => `<option ${pl.tier===t?"selected":""}>${t}</option>`).join("")}</select></td>
+        <td><input data-f="base" type="number" min="1" max="99" value="${pl.base}"></td>
+        <td><input data-f="roles" value="${esc(pl.roles)}"></td>
+        <td><input data-f="comm" type="number" min="40" max="90" value="${pl.comm}"></td>
+        <td><select data-f="order">${["O","-","X"].map(t => `<option ${pl.order===t?"selected":""}>${t}</option>`).join("")}</select></td>
+        ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${pl.pct[l]}"></td>`).join("")}
+        <td class="score muted">${scoreCell(pl)}</td>
+        <td>${pl.games} (${pl.wins}승 ${pl.losses}패)</td>
+        <td><button data-del="${esc(pl.id)}">삭제</button></td>
+      </tr>`).join("");
+  }
+
+  function renderElo() {
+    if (!confirmed) {
+      $("eloMatch").textContent = "자동 매칭기에서 대진을 확정하세요.";
+      $("eloForm").style.display = "none";
+    } else {
+      $("eloMatch").innerHTML = "";
+      $("eloForm").style.display = "block";
+      $("laneResults").innerHTML = LANES.map(lane => {
+        const a = confirmed.assignA[lane], b = confirmed.assignB[lane];
+        return `<div class="row" style="margin:4px 0">
+          <b style="width:48px">${LANE_KO[lane]}</b>
+          <span>${esc(a.name)} vs ${esc(b.name)}</span>
+          <select data-lane-res="${lane}">
+            <option value="A">A 완승</option>
+            <option value="draw" selected>무승부</option>
+            <option value="B">B 완승</option>
+          </select>
+        </div>`;
+      }).join("");
+      $("eloMatch").innerHTML = `<div class="teams">
+        <div class="team a"><b>A팀</b>${teamHtml(confirmed.assignA, "A", false)}</div>
+        <div class="team b"><b>B팀</b>${teamHtml(confirmed.assignB, "B", false)}</div>
+      </div>`;
+    }
+    $("hist").innerHTML = state.history.slice().reverse().map(h => {
+      const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+      return `<div class="match">
+        <div><b>${esc(when)}</b> · 승 ${h.winner}팀</div>
+        <div class="muted">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
+        <div class="muted">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
+      </div>`;
+    }).join("") || `<div class="muted">기록 없음</div>`;
+  }
+
+  function applyLaneDelta(pl, lane, delta) {
+    const base = Number(pl.base);
+    let next = clamp(practical(pl, lane) + delta, 0, base);
+    const pct = base <= 0 ? 0 : 100 * Math.sqrt(next / base);
+    pl.pct[lane] = Math.round(pct * 10) / 10;
+  }
+
+  function applyElo() {
+    if (!confirmed) return;
+    const winner = $("winner").value;
+    const lanes = {};
+    LANES.forEach(l => {
+      lanes[l] = document.querySelector(`[data-lane-res="${l}"]`).value;
+    });
+    const snap = clone(state.players);
+    const applyTeam = (assign, team) => {
+      LANES.forEach(lane => {
+        const pl = byId(assign[lane].id);
+        const place = pl.games < 5;
+        const d = winner === team ? (place ? 5 : 2) : (place ? -5 : -2);
+        pl.base = clamp(Number(pl.base) + d, 1, 99);
+        pl.games += 1;
+        if (winner === team) pl.wins += 1; else pl.losses += 1;
+        const lr = lanes[lane];
+        if (lr === "draw") return;
+        applyLaneDelta(pl, lane, lr === team ? 2 : -2);
+      });
+    };
+    applyTeam(confirmed.assignA, "A");
+    applyTeam(confirmed.assignB, "B");
+    state.history.push({
+      at: Date.now(),
+      winner,
+      lanes,
+      namesA: LANES.map(l => confirmed.assignA[l].name),
+      namesB: LANES.map(l => confirmed.assignB[l].name),
+      snapshot: snap
+    });
+    saveState();
+    confirmed = {
+      assignA: hydrate(snapshotAssign(confirmed.assignA)),
+      assignB: hydrate(snapshotAssign(confirmed.assignB))
+    };
+    renderAll();
+    alert("Fast-Elo 반영 완료");
+  }
+
+  function undoLast() {
+    const last = state.history.pop();
+    if (!last) { alert("되돌릴 경기가 없습니다."); return; }
+    state.players = last.snapshot;
+    saveState();
+    renderAll();
+  }
+
+  function exportJson() {
+    const blob = new Blob([JSON.stringify({
+      version: 3.5,
+      players: state.players,
+      matchups: state.matchups,
+      history: state.history,
+      options: state.options,
+      hardCap: state.hardCap
+    }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "lol_balancer_20p_v3.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  function importJson(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result));
+        if (!data || !Array.isArray(data.players)) throw new Error("players 배열이 없습니다.");
+        state.players = data.players;
+        state.matchups = Array.isArray(data.matchups) ? data.matchups : [];
+        state.history = Array.isArray(data.history) ? data.history : [];
+        if (data.options) state.options = Object.assign(state.options, data.options);
+        if (data.hardCap) state.hardCap = clamp(Number(data.hardCap), 8, 30);
+        selected = new Set();
+        saveState();
+        renderAll();
+      } catch (e) {
+        alert("불러오기 실패: " + e.message);
+      }
+    };
+    reader.onerror = () => alert("파일 읽기 실패");
+    reader.readAsText(file);
+  }
+
+  function renderAll() {
+    renderPool();
+    renderOpts();
+    renderMatchups();
+    renderDb();
+    renderElo();
+    if (lastResults.length) renderResults();
+    if (current) renderAdjuster();
+  }
+
+  document.querySelectorAll(".tabs button").forEach(btn => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b === btn));
+      document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === "tab-" + btn.dataset.tab));
+    });
+  });
+
+  $("pool").addEventListener("click", e => {
+    const chip = e.target.closest(".pchip");
+    if (!chip) return;
+    const id = chip.dataset.id;
+    if (selected.has(id)) selected.delete(id);
+    else if (selected.size < 10) selected.add(id);
+    renderPool();
+  });
+  $("q").addEventListener("input", renderPool);
+  $("tierFilter").addEventListener("change", renderPool);
+  $("btnTop10").onclick = () => {
+    selected = new Set(state.players.slice().sort((a, b) => b.base - a.base).slice(0, 10).map(p => p.id));
+    renderPool();
+  };
+  $("btnRand10").onclick = () => {
+    const ids = state.players.map(p => p.id);
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    selected = new Set(ids.slice(0, 10));
+    renderPool();
+  };
+  $("btnClear").onclick = () => { selected = new Set(); renderPool(); };
+  $("opts").addEventListener("change", e => {
+    const k = e.target.dataset.opt;
+    if (!k) return;
+    state.options[k] = e.target.checked;
+    saveState();
+  });
+  $("hardCap").addEventListener("input", () => {
+    state.hardCap = Number($("hardCap").value);
+    $("capVal").textContent = state.hardCap;
+    saveState();
+  });
+  $("btnRun").onclick = () => {
+    $("btnRun").disabled = true;
+    $("runInfo").textContent = "계산 중...";
+    setTimeout(() => {
+      try { runMatch(); } finally { $("btnRun").disabled = false; }
+    }, 20);
+  };
+  $("results").addEventListener("click", e => {
+    const btn = e.target.closest("[data-pick]");
+    if (btn) selectResult(Number(btn.dataset.pick));
+  });
+  $("adjTeams").addEventListener("click", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot || !current) return;
+    const side = slot.dataset.side, lane = slot.dataset.lane;
+    if (!picked) { picked = { side, lane }; renderAdjuster(); return; }
+    if (picked.side === side && picked.lane === lane) { picked = null; renderAdjuster(); return; }
+    swapSlots(picked.side, picked.lane, side, lane);
+  });
+  $("flipRow").addEventListener("click", e => {
+    const lane = e.target.dataset.flip;
+    if (!lane || !current) return;
+    swapSlots("A", lane, "B", lane);
+  });
+  $("btnRestore").onclick = () => {
+    if (!original) return;
+    current.assignA = hydrate(original.assignA);
+    current.assignB = hydrate(original.assignB);
+    current.manual = false;
+    picked = null;
+    renderAdjuster();
+  };
+  $("btnConfirm").onclick = () => {
+    if (!current) return;
+    confirmed = {
+      assignA: cloneAssign(current.assignA),
+      assignB: cloneAssign(current.assignB)
+    };
+    renderElo();
+    alert("대진 확정. 4번 탭에서 결과를 입력하세요.");
+  };
+
+  $("btnMuAdd").onclick = () => {
+    const a = $("muA").value, b = $("muB").value;
+    if (a === b) { alert("서로 다른 선수를 고르세요."); return; }
+    const val = clamp(Number($("muVal").value) || 0, -15, 15);
+    state.matchups.push({ lane: $("muLane").value, a, b, val, memo: $("muMemo").value.trim() });
+    $("muMemo").value = "";
+    saveState();
+    renderMatchups();
+  };
+  $("muBody").addEventListener("click", e => {
+    const i = e.target.dataset.mudel;
+    if (i == null) return;
+    state.matchups.splice(Number(i), 1);
+    saveState();
+    renderMatchups();
+  });
+
+  $("dbBody").addEventListener("change", e => {
+    const tr = e.target.closest("tr");
+    if (!tr) return;
+    const pl = byId(tr.dataset.id);
+    const f = e.target.dataset.f;
+    if (!pl || !f) return;
+    if (f === "pct") pl.pct[e.target.dataset.lane] = clamp(Number(e.target.value) || 0, 0, 100);
+    else if (f === "base") pl.base = clamp(Number(e.target.value) || 1, 1, 99);
+    else if (f === "comm") pl.comm = clamp(Number(e.target.value) || 40, 40, 90);
+    else pl[f] = e.target.value;
+    saveState();
+    renderDb();
+    renderPool();
+    renderMatchups();
+  });
+  $("dbBody").addEventListener("click", e => {
+    const id = e.target.dataset.del;
+    if (!id) return;
+    if (!confirm("이 선수를 삭제할까요?")) return;
+    state.players = state.players.filter(p => p.id !== id);
+    selected.delete(id);
+    saveState();
+    renderAll();
+  });
+  $("btnAddP").onclick = () => {
+    state.players.push(p(uid(), "새선수", "G", 16, "미드/올", 60, "-", { TOP:50, JGL:50, MID:100, BOT:50, SUP:50 }));
+    saveState();
+    renderAll();
+  };
+  $("btnExport").onclick = exportJson;
+  $("btnImport").onclick = () => $("importFile").click();
+  $("importFile").onchange = e => { if (e.target.files[0]) importJson(e.target.files[0]); e.target.value = ""; };
+  $("btnReset").onclick = () => {
+    if (!confirm("초기 20인 데이터로 리셋할까요? 상성·경기 기록도 함께 초기화됩니다.")) return;
+    state = defaultState();
+    selected = new Set();
+    lastResults = [];
+    current = original = confirmed = null;
+    $("adjuster").style.display = "none";
+    $("results").innerHTML = "";
+    saveState();
+    renderAll();
+  };
+  $("btnApplyElo").onclick = applyElo;
+  $("btnUndo").onclick = undoLast;
+
+  renderAll();
+  saveState();
+
+  window.__BALANCER__ = {
+    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, state: () => state
+  };
+})();
+</script>
+</body>
+</html>
