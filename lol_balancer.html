@@ -87,6 +87,8 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .slot:hover { background: rgba(255,255,255,0.06); }
 .slot.pick { outline: 1px solid var(--gold); }
 .slot .off { color: var(--bad); }
+.shot { max-width: 100%; max-height: 220px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
+.rategrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin: 8px 0; }
 .lane { color: var(--muted); width: 36px; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: middle; }
@@ -107,7 +109,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.5 · 126분할 · 제곱 보정 · Fast-Elo · localStorage</div>
+    <div class="sub">v3.6 · 126분할 · 제곱 보정 · MVP/평점 Fast-Elo · localStorage</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -175,7 +177,7 @@ td input, td select { width: 100%; min-width: 48px; }
         <label>메모 <input type="text" id="muMemo" placeholder="메모"></label>
         <button class="pri" id="btnMuAdd">등록</button>
       </div>
-      <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수.</p>
+      <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
       <table>
         <thead><tr><th>라인</th><th>A</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
         <tbody id="muBody"></tbody>
@@ -187,6 +189,9 @@ td input, td select { width: 100%; min-width: 48px; }
     <div class="card">
       <h2>선수 DB</h2>
       <div class="row" style="margin-bottom:8px">
+        <input type="text" id="newName" placeholder="이름">
+        <input type="text" id="newNick" placeholder="닉네임(,로 여러 개)">
+        <select id="newTier"><option>M</option><option>D</option><option>E</option><option>P</option><option selected>G</option><option>S</option></select>
         <button class="pri" id="btnAddP">신규 선수 추가</button>
         <button id="btnExport">JSON 내보내기</button>
         <button id="btnImport">JSON 불러오기</button>
@@ -197,9 +202,9 @@ td input, td select { width: 100%; min-width: 48px; }
         <table>
           <thead>
             <tr>
-              <th>이름</th><th>티어</th><th>Base</th><th>주/부</th><th>소통</th><th>오더</th>
+              <th>이름</th><th>닉네임</th><th>티어</th><th>Base</th><th>주/부</th><th>소통</th><th>오더</th>
               <th>TOP%</th><th>JGL%</th><th>MID%</th><th>BOT%</th><th>SUP%</th>
-              <th>실전점수</th><th>판수</th><th></th>
+              <th>실전점수</th><th>판수</th><th>평점/MVP</th><th></th>
             </tr>
           </thead>
           <tbody id="dbBody"></tbody>
@@ -222,7 +227,25 @@ td input, td select { width: 100%; min-width: 48px; }
           </label>
         </div>
         <div id="laneResults"></div>
-        <button class="ok" id="btnApplyElo">Fast-Elo 반영</button>
+        <h3 style="margin-top:12px">세트 MVP · 평점</h3>
+        <div class="row">
+          <label>MVP <select id="mvpSel"></select></label>
+        </div>
+        <div class="rategrid" id="rateGrid"></div>
+        <p class="muted">평점 1~10, 기본 5. 승리 시 고평점일수록 Base 상승폭 증가, 패배 시 고평점이면 하락폭 감소. MVP는 추가 보정.</p>
+        <h3>전적 스크린샷</h3>
+        <div class="row">
+          <input type="file" id="shotFile" accept="image/*">
+          <label>스크린샷 기준 팀
+            <select id="shotTeam"><option value="A">A팀</option><option value="B">B팀</option></select>
+          </label>
+          <button id="btnOcr">스크린샷 인식</button>
+        </div>
+        <div class="muted" id="ocrInfo">이미지를 올리거나 이 탭에서 Ctrl+V로 붙여넣으세요. 승리/패배와 닉네임을 읽어 승패를 채웁니다.</div>
+        <img id="shotPreview" class="shot" alt="" hidden>
+        <div style="margin-top:10px">
+          <button class="ok" id="btnApplyElo">Fast-Elo 반영</button>
+        </div>
       </div>
     </div>
     <div class="card" style="margin-top:12px">
@@ -274,8 +297,25 @@ td input, td select { width: 100%; min-width: 48px; }
     p("p20","경빈","S",10,"미드/원딜",65,"X",{TOP:77,JGL:45,MID:100,BOT:100,SUP:71})
   ];
 
-  function p(id, name, tier, base, roles, comm, order, pct) {
-    return { id, name, tier, base, roles, comm, order, pct, games: 0, wins: 0, losses: 0 };
+  function p(id, name, tier, base, roles, comm, order, pct, nick) {
+    return { id, name, nick: nick || "", tier, base, roles, comm, order, pct, games: 0, wins: 0, losses: 0, mvp: 0, ratingSum: 0, ratingN: 0 };
+  }
+  function normPlayer(pl) {
+    if (pl.nick == null) pl.nick = "";
+    if (pl.mvp == null) pl.mvp = 0;
+    if (pl.ratingSum == null) pl.ratingSum = 0;
+    if (pl.ratingN == null) pl.ratingN = 0;
+    if (pl.games == null) pl.games = 0;
+    if (pl.wins == null) pl.wins = 0;
+    if (pl.losses == null) pl.losses = 0;
+    return pl;
+  }
+  function nickList(pl) {
+    return String(pl.nick || "").split(/[,/]/).map(s => s.trim()).filter(Boolean);
+  }
+  function displayName(pl) {
+    const n = nickList(pl)[0];
+    return n ? pl.name + " (" + n + ")" : pl.name;
   }
 
   const PERMS = [];
@@ -307,8 +347,21 @@ td input, td select { width: 100%; min-width: 48px; }
       .replace(/"/g, "&quot;");
   }
   function practical(pl, lane) {
+    if (pl._sc && pl._sc[lane] != null) return pl._sc[lane];
     const pct = Number(pl.pct[lane]) || 0;
     return Math.round(Number(pl.base) * Math.pow(pct / 100, 2));
+  }
+  function cacheScores(players) {
+    players.forEach(pl => {
+      pl._sc = {};
+      LANES.forEach(l => {
+        const pct = Number(pl.pct[l]) || 0;
+        pl._sc[l] = Math.round(Number(pl.base) * Math.pow(pct / 100, 2));
+      });
+    });
+  }
+  function clearScoreCache() {
+    state.players.forEach(pl => { pl._sc = null; });
   }
   function offset(pl, lane) { return practical(pl, lane) - Number(pl.base); }
   function byId(id) { return state.players.find(x => x.id === id); }
@@ -332,7 +385,7 @@ td input, td select { width: 100%; min-width: 48px; }
       if (!data || !Array.isArray(data.players)) return defaultState();
       const base = defaultState();
       return {
-        players: data.players,
+        players: data.players.map(normPlayer),
         matchups: Array.isArray(data.matchups) ? data.matchups : [],
         history: Array.isArray(data.history) ? data.history : [],
         options: Object.assign(base.options, data.options || {}),
@@ -346,7 +399,11 @@ td input, td select { width: 100%; min-width: 48px; }
   function saveState() {
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({
-        players: state.players,
+        players: state.players.map(pl => {
+          const copy = Object.assign({}, pl);
+          delete copy._sc;
+          return copy;
+        }),
         matchups: state.matchups,
         history: state.history,
         options: state.options,
@@ -435,7 +492,7 @@ td input, td select { width: 100%; min-width: 48px; }
       if (cb >= 180) offRole++;
     }
 
-    let penalty = sse + commDiff * 1.5 + roleCost + offRole * 500;
+    let penalty = sse + commDiff * 1.5 + roleCost * 0.85 + offRole * 70;
     if (opt.total3) penalty += Math.max(0, totalDiff - 3) * 10;
     else penalty += totalDiff * 2;
     if (opt.hardCap && hardHits) penalty += 800 * hardHits + 40 * Math.max(0, maxGap - opt.cap);
@@ -456,31 +513,12 @@ td input, td select { width: 100%; min-width: 48px; }
     return out;
   }
 
-  function teamRoleCost(team, perm) {
-    let c = 0;
-    for (let i = 0; i < 5; i++) c += roleCostOne(team[perm[i]], LANES[i]);
-    return c;
-  }
-  function viablePerms(team) {
-    let min = Infinity;
-    const costs = PERMS.map(perm => {
-      const c = teamRoleCost(team, perm);
-      if (c < min) min = c;
-      return c;
-    });
-    const out = [];
-    for (let i = 0; i < PERMS.length; i++) if (costs[i] <= min + 28) out.push(PERMS[i]);
-    return out;
-  }
-
   function bestAssign(teamA, teamB, opt) {
-    const permsA = viablePerms(teamA);
-    const permsB = viablePerms(teamB);
     let best = null;
-    for (let i = 0; i < permsA.length; i++) {
-      const a = assignFromPerm(teamA, permsA[i]);
-      for (let j = 0; j < permsB.length; j++) {
-        const b = assignFromPerm(teamB, permsB[j]);
+    for (let i = 0; i < PERMS.length; i++) {
+      const a = assignFromPerm(teamA, PERMS[i]);
+      for (let j = 0; j < PERMS.length; j++) {
+        const b = assignFromPerm(teamB, PERMS[j]);
         const ev = evaluate(a, b, opt);
         if (!best || ev.penalty < best.ev.penalty) best = { assignA: a, assignB: b, ev };
       }
@@ -530,6 +568,7 @@ td input, td select { width: 100%; min-width: 48px; }
       return;
     }
     const ten = ids.map(byId);
+    cacheScores(ten);
     const opt = currentOpt();
     const splits = combinations();
     const ranked = [];
@@ -540,13 +579,9 @@ td input, td select { width: 100%; min-width: 48px; }
       const best = bestAssign(teamA, teamB, opt);
       ranked.push(best);
     }
-    ranked.sort((x, y) => {
-      if (x.ev.offRole !== y.ev.offRole) return x.ev.offRole - y.ev.offRole;
-      if (opt.hardCap && x.ev.hardHits !== y.ev.hardHits) return x.ev.hardHits - y.ev.hardHits;
-      return x.ev.penalty - y.ev.penalty;
-    });
+    ranked.sort((x, y) => x.ev.penalty - y.ev.penalty);
     lastResults = ranked.slice(0, 3);
-    const anyCapOk = !opt.hardCap || ranked.some(r => r.ev.hardHits === 0 && r.ev.offRole === ranked[0].ev.offRole);
+    const anyCapOk = !opt.hardCap || ranked.some(r => r.ev.hardHits === 0);
     $("capBanner").classList.toggle("on", opt.hardCap && !anyCapOk);
     $("runInfo").textContent = "126분할 계산 " + Math.round(performance.now() - t0) + "ms";
     renderResults();
@@ -570,13 +605,13 @@ td input, td select { width: 100%; min-width: 48px; }
     $("pool").innerHTML = state.players.filter(pl => {
       if (tf && pl.tier !== tf) return false;
       if (!q) return true;
-      const blob = (pl.name + pl.roles + LANES.map(l => LANE_KO[l]).join("")).toLowerCase();
+      const blob = (pl.name + " " + (pl.nick || "") + " " + pl.roles + LANES.map(l => LANE_KO[l]).join("")).toLowerCase();
       return blob.includes(q.toLowerCase()) || pl.roles.includes(q);
     }).map(pl => {
       const on = selected.has(pl.id) ? " on" : "";
       return `<div class="pchip${on}" data-id="${esc(pl.id)}">
         <div><span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="nm">${esc(pl.name)}</span> · ${pl.base}</div>
-        <div class="muted">${esc(pl.roles)} · 소통 ${pl.comm} · 오더 ${esc(pl.order)}</div>
+        <div class="muted">${esc(pl.nick || "닉네임 없음")} · ${esc(pl.roles)} · 소통 ${pl.comm} · 오더 ${esc(pl.order)}</div>
       </div>`;
     }).join("");
     $("selCount").textContent = selected.size + " / 10";
@@ -596,7 +631,7 @@ td input, td select { width: 100%; min-width: 48px; }
       const sc = practical(pl, lane);
       const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
       return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}">
-        <span><span class="lane">${LANE_KO[lane]}</span> ${esc(pl.name)} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
+        <span><span class="lane">${LANE_KO[lane]}</span> ${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
         <span class="score">${sc}</span>
       </div>`;
     }).join("");
@@ -681,7 +716,7 @@ td input, td select { width: 100%; min-width: 48px; }
   }
 
   function renderMatchups() {
-    const opts = state.players.map(pl => `<option value="${esc(pl.id)}">${esc(pl.name)}</option>`).join("");
+    const opts = state.players.map(pl => `<option value="${esc(pl.id)}">${esc(displayName(pl))}</option>`).join("");
     $("muA").innerHTML = opts;
     $("muB").innerHTML = opts;
     $("muLane").innerHTML = LANES.map(l => `<option value="${l}">${LANE_KO[l]}</option>`).join("");
@@ -706,6 +741,7 @@ td input, td select { width: 100%; min-width: 48px; }
     $("dbBody").innerHTML = state.players.map(pl => `
       <tr data-id="${esc(pl.id)}">
         <td><input data-f="name" value="${esc(pl.name)}"></td>
+        <td><input data-f="nick" value="${esc(pl.nick || "")}" placeholder="닉네임"></td>
         <td><select data-f="tier">${["M","D","E","P","G","S"].map(t => `<option ${pl.tier===t?"selected":""}>${t}</option>`).join("")}</select></td>
         <td><input data-f="base" type="number" min="1" max="99" value="${pl.base}"></td>
         <td><input data-f="roles" value="${esc(pl.roles)}"></td>
@@ -714,8 +750,14 @@ td input, td select { width: 100%; min-width: 48px; }
         ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${pl.pct[l]}"></td>`).join("")}
         <td class="score muted">${scoreCell(pl)}</td>
         <td>${pl.games} (${pl.wins}승 ${pl.losses}패)</td>
+        <td>${pl.ratingN ? (pl.ratingSum / pl.ratingN).toFixed(1) : "-"} / ${pl.mvp || 0}</td>
         <td><button data-del="${esc(pl.id)}">삭제</button></td>
       </tr>`).join("");
+  }
+
+  function matchPlayers() {
+    if (!confirmed) return [];
+    return LANES.map(l => confirmed.assignA[l]).concat(LANES.map(l => confirmed.assignB[l]));
   }
 
   function renderElo() {
@@ -729,7 +771,7 @@ td input, td select { width: 100%; min-width: 48px; }
         const a = confirmed.assignA[lane], b = confirmed.assignB[lane];
         return `<div class="row" style="margin:4px 0">
           <b style="width:48px">${LANE_KO[lane]}</b>
-          <span>${esc(a.name)} vs ${esc(b.name)}</span>
+          <span>${esc(displayName(a))} vs ${esc(displayName(b))}</span>
           <select data-lane-res="${lane}">
             <option value="A">A 완승</option>
             <option value="draw" selected>무승부</option>
@@ -741,13 +783,23 @@ td input, td select { width: 100%; min-width: 48px; }
         <div class="team a"><b>A팀</b>${teamHtml(confirmed.assignA, "A", false)}</div>
         <div class="team b"><b>B팀</b>${teamHtml(confirmed.assignB, "B", false)}</div>
       </div>`;
+      const tens = matchPlayers();
+      $("mvpSel").innerHTML = `<option value="">선택 안 함</option>` + tens.map(pl =>
+        `<option value="${esc(pl.id)}">${esc(displayName(pl))}</option>`
+      ).join("");
+      $("rateGrid").innerHTML = tens.map(pl =>
+        `<label>${esc(pl.name)} <input type="number" min="1" max="10" value="5" data-rate="${esc(pl.id)}" style="width:56px"></label>`
+      ).join("");
     }
     $("hist").innerHTML = state.history.slice().reverse().map(h => {
       const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+      const mvp = h.mvpName ? " · MVP " + h.mvpName : "";
+      const auto = (h.autoMatchups && h.autoMatchups.length) ? "<div class=\"muted\">자동 상성 " + h.autoMatchups.map(esc).join(", ") + "</div>" : "";
       return `<div class="match">
-        <div><b>${esc(when)}</b> · 승 ${h.winner}팀</div>
+        <div><b>${esc(when)}</b> · 승 ${h.winner}팀${esc(mvp)}</div>
         <div class="muted">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
         <div class="muted">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
+        ${auto}
       </div>`;
     }).join("") || `<div class="muted">기록 없음</div>`;
   }
@@ -759,22 +811,72 @@ td input, td select { width: 100%; min-width: 48px; }
     pl.pct[lane] = Math.round(pct * 10) / 10;
   }
 
+  function ratingOf(id) {
+    const el = document.querySelector(`[data-rate="${id}"]`);
+    return clamp(Number(el && el.value) || 5, 1, 10);
+  }
+
+  function eloDelta(pl, won, rating, isMvp) {
+    const place = pl.games < 5;
+    const base = place ? 5 : 2;
+    let d = won ? base * (0.5 + rating / 10) : -base * (1.5 - rating / 10);
+    if (isMvp) d += won ? 2 : 1;
+    return Math.round(d);
+  }
+
+  function findMatchup(lane, idA, idB) {
+    return state.matchups.find(m => m.lane === lane && ((m.a === idA && m.b === idB) || (m.a === idB && m.b === idA)));
+  }
+
+  function bumpMatchup(lane, favoredId, underdogId, memo) {
+    let m = findMatchup(lane, favoredId, underdogId);
+    if (!m) {
+      m = { lane, a: underdogId, b: favoredId, val: 0, memo: memo, auto: true };
+      state.matchups.push(m);
+    }
+    if (m.a === underdogId) m.val = clamp((Number(m.val) || 0) + 3, -15, 15);
+    else m.val = clamp((Number(m.val) || 0) - 3, -15, 15);
+    m.memo = memo;
+    m.auto = true;
+    const ua = byId(underdogId), fa = byId(favoredId);
+    return (ua ? ua.name : underdogId) + ">" + (fa ? fa.name : favoredId);
+  }
+
+  function detectAbnormalMatchups(lanes) {
+    const notes = [];
+    LANES.forEach(lane => {
+      const a = confirmed.assignA[lane], b = confirmed.assignB[lane];
+      const sa = practical(a, lane), sb = practical(b, lane);
+      const gap = sa - sb;
+      const res = lanes[lane];
+      if (res === "draw") return;
+      if (res === "B" && gap >= 6) notes.push(bumpMatchup(lane, a.id, b.id, "자동: 점수차 대비 이변"));
+      if (res === "A" && gap <= -6) notes.push(bumpMatchup(lane, b.id, a.id, "자동: 점수차 대비 이변"));
+    });
+    return notes;
+  }
+
   function applyElo() {
     if (!confirmed) return;
     const winner = $("winner").value;
+    const mvpId = $("mvpSel").value;
     const lanes = {};
     LANES.forEach(l => {
       lanes[l] = document.querySelector(`[data-lane-res="${l}"]`).value;
     });
-    const snap = clone(state.players);
+    const snap = { players: clone(state.players), matchups: clone(state.matchups) };
     const applyTeam = (assign, team) => {
       LANES.forEach(lane => {
         const pl = byId(assign[lane].id);
-        const place = pl.games < 5;
-        const d = winner === team ? (place ? 5 : 2) : (place ? -5 : -2);
+        const rating = ratingOf(pl.id);
+        const won = winner === team;
+        const d = eloDelta(pl, won, rating, mvpId === pl.id);
         pl.base = clamp(Number(pl.base) + d, 1, 99);
         pl.games += 1;
-        if (winner === team) pl.wins += 1; else pl.losses += 1;
+        if (won) pl.wins += 1; else pl.losses += 1;
+        pl.ratingSum = (pl.ratingSum || 0) + rating;
+        pl.ratingN = (pl.ratingN || 0) + 1;
+        if (mvpId === pl.id) pl.mvp = (pl.mvp || 0) + 1;
         const lr = lanes[lane];
         if (lr === "draw") return;
         applyLaneDelta(pl, lane, lr === team ? 2 : -2);
@@ -782,34 +884,123 @@ td input, td select { width: 100%; min-width: 48px; }
     };
     applyTeam(confirmed.assignA, "A");
     applyTeam(confirmed.assignB, "B");
+    const autoMatchups = detectAbnormalMatchups(lanes);
+    const mvpPl = mvpId ? byId(mvpId) : null;
     state.history.push({
       at: Date.now(),
       winner,
       lanes,
+      mvpId,
+      mvpName: mvpPl ? mvpPl.name : "",
+      autoMatchups,
       namesA: LANES.map(l => confirmed.assignA[l].name),
       namesB: LANES.map(l => confirmed.assignB[l].name),
       snapshot: snap
     });
+    clearScoreCache();
     saveState();
     confirmed = {
       assignA: hydrate(snapshotAssign(confirmed.assignA)),
       assignB: hydrate(snapshotAssign(confirmed.assignB))
     };
     renderAll();
-    alert("Fast-Elo 반영 완료");
+    alert("Fast-Elo 반영 완료" + (autoMatchups.length ? " · 자동 상성 " + autoMatchups.length + "건" : ""));
   }
 
   function undoLast() {
     const last = state.history.pop();
     if (!last) { alert("되돌릴 경기가 없습니다."); return; }
-    state.players = last.snapshot;
+    if (Array.isArray(last.snapshot)) state.players = last.snapshot.map(normPlayer);
+    else {
+      state.players = (last.snapshot.players || []).map(normPlayer);
+      if (last.snapshot.matchups) state.matchups = last.snapshot.matchups;
+    }
+    clearScoreCache();
+    if (confirmed) {
+      confirmed = {
+        assignA: hydrate(snapshotAssign(confirmed.assignA)),
+        assignB: hydrate(snapshotAssign(confirmed.assignB))
+      };
+    }
     saveState();
     renderAll();
   }
 
+  let shotDataUrl = "";
+  function setShot(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      shotDataUrl = String(reader.result);
+      $("shotPreview").src = shotDataUrl;
+      $("shotPreview").hidden = false;
+      $("ocrInfo").textContent = "스크린샷 준비됨. 인식 버튼을 누르세요.";
+    };
+    reader.onerror = () => { $("ocrInfo").textContent = "이미지 읽기 실패"; };
+    reader.readAsDataURL(file);
+  }
+
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      s.onload = () => window.Tesseract ? resolve(window.Tesseract) : reject(new Error("Tesseract 로드 실패"));
+      s.onerror = () => reject(new Error("OCR 라이브러리를 불러오지 못했습니다. 네트워크를 확인하거나 수동 입력하세요."));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function ocrText(dataUrl) {
+    if (window.TextDetector) {
+      try {
+        const blob = await (await fetch(dataUrl)).blob();
+        const bmp = await createImageBitmap(blob);
+        const detector = new TextDetector();
+        const found = await detector.detect(bmp);
+        const text = found.map(x => x.rawValue).join("\n");
+        if (text.trim()) return text;
+      } catch (e) {}
+    }
+    const Tesseract = await loadTesseract();
+    const result = await Tesseract.recognize(dataUrl, "kor+eng");
+    return result && result.data ? result.data.text : "";
+  }
+
+  function parseOcr(text) {
+    const raw = String(text || "");
+    const compact = raw.replace(/\s+/g, "").toLowerCase();
+    const winHint = /승리|victory|youwin/.test(compact);
+    const loseHint = /패배|defeat|youlose/.test(compact);
+    const pool = confirmed ? matchPlayers().map(pl => byId(pl.id) || pl) : state.players;
+    const matched = pool.filter(pl => {
+      const keys = [pl.name].concat(nickList(pl));
+      return keys.some(k => k && compact.includes(k.replace(/\s+/g, "").toLowerCase()));
+    });
+    return { winHint, loseHint, matched, raw };
+  }
+
+  async function runOcr() {
+    if (!shotDataUrl) { alert("스크린샷을 먼저 넣으세요."); return; }
+    $("ocrInfo").textContent = "인식 중...";
+    try {
+      const text = await ocrText(shotDataUrl);
+      const parsed = parseOcr(text);
+      const team = $("shotTeam").value;
+      if (parsed.winHint && !parsed.loseHint) $("winner").value = team;
+      if (parsed.loseHint && !parsed.winHint) $("winner").value = team === "A" ? "B" : "A";
+      const names = parsed.matched.map(p => p.name).join(", ") || "없음";
+      $("ocrInfo").textContent = "인식 완료. 매칭 선수: " + names +
+        (parsed.winHint ? " · 승리 감지" : "") + (parsed.loseHint ? " · 패배 감지" : "") +
+        ". 필요하면 승패를 직접 고친 뒤 반영하세요.";
+    } catch (e) {
+      $("ocrInfo").textContent = e.message || String(e);
+    }
+  }
+
   function exportJson() {
     const blob = new Blob([JSON.stringify({
-      version: 3.5,
+      version: 3.6,
       players: state.players,
       matchups: state.matchups,
       history: state.history,
@@ -829,7 +1020,7 @@ td input, td select { width: 100%; min-width: 48px; }
       try {
         const data = JSON.parse(String(reader.result));
         if (!data || !Array.isArray(data.players)) throw new Error("players 배열이 없습니다.");
-        state.players = data.players;
+        state.players = data.players.map(normPlayer);
         state.matchups = Array.isArray(data.matchups) ? data.matchups : [];
         state.history = Array.isArray(data.history) ? data.history : [];
         if (data.options) state.options = Object.assign(state.options, data.options);
@@ -966,6 +1157,7 @@ td input, td select { width: 100%; min-width: 48px; }
     else if (f === "base") pl.base = clamp(Number(e.target.value) || 1, 1, 99);
     else if (f === "comm") pl.comm = clamp(Number(e.target.value) || 40, 40, 90);
     else pl[f] = e.target.value;
+    pl._sc = null;
     saveState();
     renderDb();
     renderPool();
@@ -981,7 +1173,13 @@ td input, td select { width: 100%; min-width: 48px; }
     renderAll();
   });
   $("btnAddP").onclick = () => {
-    state.players.push(p(uid(), "새선수", "G", 16, "미드/올", 60, "-", { TOP:50, JGL:50, MID:100, BOT:50, SUP:50 }));
+    const name = ($("newName").value || "").trim() || "새선수";
+    const nick = ($("newNick").value || "").trim();
+    const tier = $("newTier").value || "G";
+    const baseMap = { M: 65, D: 48, E: 36, P: 26, G: 16, S: 10 };
+    state.players.push(p(uid(), name, tier, baseMap[tier] || 16, "미드/올", 60, "-", { TOP:50, JGL:50, MID:100, BOT:50, SUP:50 }, nick));
+    $("newName").value = "";
+    $("newNick").value = "";
     saveState();
     renderAll();
   };
@@ -1001,12 +1199,21 @@ td input, td select { width: 100%; min-width: 48px; }
   };
   $("btnApplyElo").onclick = applyElo;
   $("btnUndo").onclick = undoLast;
+  $("shotFile").onchange = e => { if (e.target.files[0]) setShot(e.target.files[0]); };
+  $("btnOcr").onclick = () => { runOcr(); };
+  document.addEventListener("paste", e => {
+    const tabOn = $("tab-elo").classList.contains("on");
+    if (!tabOn) return;
+    const item = [...(e.clipboardData && e.clipboardData.items || [])].find(x => x.type.startsWith("image/"));
+    if (!item) return;
+    setShot(item.getAsFile());
+  });
 
   renderAll();
   saveState();
 
   window.__BALANCER__ = {
-    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, state: () => state
+    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, state: () => state
   };
 })();
 </script>
