@@ -86,7 +86,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px;
 }
 .slot:hover { background: rgba(255,255,255,0.06); }
-.slot.pick { outline: 1px solid var(--gold); }
+.slot.pick { outline: 1px solid var(--gold); background: rgba(212,177,90,0.16); }
+.slot.dragover { outline: 1px dashed var(--gold); }
+.slot[draggable="true"] { cursor: grab; }
+.holdbar { display: none; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #243656; border: 1px solid var(--gold); }
+.holdbar.on { display: block; }
 .slot .off { color: var(--bad); }
 .shot { max-width: 100%; max-height: 220px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
 .rategrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin: 8px 0; }
@@ -156,8 +160,8 @@ td input, td select { width: 100%; min-width: 48px; }
     <div class="results" id="results"></div>
     <div class="card" id="adjuster" style="display:none; margin-top:12px">
       <h2>🛠 직접 조정</h2>
-      <div class="muted">선수를 클릭한 뒤 다른 슬롯을 클릭하면 즉시 교대합니다. 지표는 실시간 재계산됩니다.</div>
-      <div class="fliprow" id="flipRow"></div>
+      <div class="muted">선수를 집어서 원하는 칸에 놓으면 그 자리로 들어갑니다. 클릭으로 집은 뒤 목표 칸을 눌러도 됩니다. 지표는 실시간 재계산됩니다.</div>
+      <div class="holdbar" id="holdBar"></div>
       <div class="teams" id="adjTeams"></div>
       <div class="metrics" id="adjMetrics"></div>
       <div class="row">
@@ -179,8 +183,13 @@ td input, td select { width: 100%; min-width: 48px; }
         <button class="pri" id="btnMuAdd">등록</button>
       </div>
       <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
+      <h3 style="margin-top:12px">기호로 맞라인 입력</h3>
+      <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt; 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt; 시우</code><br>
+      <code>&gt;</code> 왼쪽이 해당 라인에서 우위, <code>&lt;</code> 왼쪽이 열세, <code>=</code> 서로 맞라인 가능·비등. 팀 짤 때 반영됩니다.</p>
+      <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 > 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 > 은찬"></textarea>
+      <button class="pri" id="btnMuText">기호 상성 반영</button>
       <table>
-        <thead><tr><th>라인</th><th>A</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
+        <thead><tr><th>라인</th><th>A</th><th>관계</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
         <tbody id="muBody"></tbody>
       </table>
     </div>
@@ -199,6 +208,10 @@ td input, td select { width: 100%; min-width: 48px; }
         <input type="file" id="importFile" accept="application/json" hidden>
         <button class="bad" id="btnReset">초기 20인 리셋</button>
       </div>
+      <h3>라인 맞대결 기호 입력</h3>
+      <p class="muted">선수 DB에서도 동일하게 <code>&gt; &lt; =</code> 로 입력합니다. 예: <code>미드 진솔 &gt; 시우</code></p>
+      <textarea id="dbMuText" rows="4" style="width:100%; margin:6px 0" placeholder="미드 진솔 > 시우&#10;원딜 건민 = 진솔"></textarea>
+      <button id="btnDbMuText" style="margin-bottom:8px">DB에서 맞라인 반영</button>
       <div style="overflow:auto">
         <table>
           <thead>
@@ -451,6 +464,58 @@ td input, td select { width: 100%; min-width: 48px; }
     }
     return 0;
   }
+  function matchupRel(lane, idA, idB) {
+    if (!state.options.matchup) return "";
+    for (const m of state.matchups) {
+      if (m.lane !== lane) continue;
+      const rel = m.rel || (Number(m.val) > 0 ? ">" : Number(m.val) < 0 ? "<" : "=");
+      if (m.a === idA && m.b === idB) return rel;
+      if (m.a === idB && m.b === idA) return rel === ">" ? "<" : rel === "<" ? ">" : rel;
+    }
+    return "";
+  }
+  function findPlayerByName(token) {
+    const t = String(token || "").trim().toLowerCase();
+    if (!t) return null;
+    return state.players.find(pl => pl.name.toLowerCase() === t || nickList(pl).some(n => n.toLowerCase() === t)) || null;
+  }
+  function laneFromToken(token) {
+    const t = String(token || "").trim().toUpperCase();
+    const map = { 탑: "TOP", TOP: "TOP", 정글: "JGL", JGL: "JGL", JG: "JGL", 미드: "MID", MID: "MID", 원딜: "BOT", BOT: "BOT", ADC: "BOT", 서폿: "SUP", 서포터: "SUP", SUP: "SUP" };
+    return map[token] || map[t] || "";
+  }
+  function relToVal(rel) {
+    if (rel === ">") return 8;
+    if (rel === "<") return -8;
+    return 0;
+  }
+  function upsertMatchupRel(lane, a, b, rel, memo) {
+    const existing = state.matchups.find(m => m.lane === lane && ((m.a === a && m.b === b) || (m.a === b && m.b === a)));
+    const val = relToVal(rel);
+    if (existing) {
+      if (existing.a === a) { existing.b = b; existing.rel = rel; existing.val = val; }
+      else { existing.a = a; existing.b = b; existing.rel = rel; existing.val = val; }
+      existing.memo = memo || existing.memo || "기호 입력";
+      return;
+    }
+    state.matchups.push({ lane, a, b, rel, val, memo: memo || "기호 입력" });
+  }
+  function applyMatchupText(text) {
+    const lines = String(text || "").split(/\n+/).map(s => s.trim()).filter(Boolean);
+    const errors = [];
+    let ok = 0;
+    for (const line of lines) {
+      const m = line.match(/^(?:(\S+)\s+)?(.+?)\s*([><=])\s*(.+)$/);
+      if (!m) { errors.push(line); continue; }
+      const lane = laneFromToken(m[1] || "");
+      const pa = findPlayerByName(m[2]);
+      const pb = findPlayerByName(m[4]);
+      if (!lane || !pa || !pb || pa.id === pb.id) { errors.push(line); continue; }
+      upsertMatchupRel(lane, pa.id, pb.id, m[3], "기호 입력");
+      ok++;
+    }
+    return { ok, errors };
+  }
 
   function evaluate(assignA, assignB, opt) {
     const gaps = {};
@@ -466,6 +531,9 @@ td input, td select { width: 100%; min-width: 48px; }
       sse += w * gap * gap;
       if (gap > maxGap) maxGap = gap;
       if (opt.hardCap && gap > opt.cap) hardHits++;
+      const rel = matchupRel(lane, pa.id, pb.id);
+      if (rel === "=") sse -= 12;
+      if (rel === ">" || rel === "<") sse += 18;
       sumA += practical(pa, lane);
       sumB += practical(pb, lane);
       const high = t => t === "C" || t === "GM" || t === "M";
@@ -664,7 +732,7 @@ td input, td select { width: 100%; min-width: 48px; }
       const pl = assign[lane];
       const sc = practical(pl, lane);
       const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
-      return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}">
+      return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}" ${clickable ? 'draggable="true"' : ""}>
         <span><span class="lane">${LANE_KO[lane]}</span> ${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
         <span class="score">${sc}</span>
       </div>`;
@@ -729,9 +797,16 @@ td input, td select { width: 100%; min-width: 48px; }
     return evaluate(current.assignA, current.assignB, currentOpt());
   }
 
+  function heldPlayer() {
+    if (!picked || !current) return null;
+    return (picked.side === "A" ? current.assignA : current.assignB)[picked.lane];
+  }
+
   function renderAdjuster() {
     if (!current) return;
-    $("flipRow").innerHTML = LANES.map(l => `<button data-flip="${l}">${LANE_KO[l]} A↔B</button>`).join("");
+    const held = heldPlayer();
+    $("holdBar").classList.toggle("on", !!held);
+    $("holdBar").textContent = held ? "집음: " + displayName(held) + " · 원하는 칸에 놓거나 클릭하세요" : "";
     $("adjTeams").innerHTML = `
       <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true)}</div>
       <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true)}</div>`;
@@ -760,12 +835,13 @@ td input, td select { width: 100%; min-width: 48px; }
       return `<tr>
         <td>${LANE_KO[m.lane] || m.lane}</td>
         <td>${esc(a ? a.name : m.a)}</td>
+        <td>${esc(m.rel || (Number(m.val) > 0 ? ">" : Number(m.val) < 0 ? "<" : "="))}</td>
         <td>${esc(b ? b.name : m.b)}</td>
         <td>${m.val}</td>
         <td>${esc(m.memo || "")}</td>
         <td><button data-mudel="${i}">삭제</button></td>
       </tr>`;
-    }).join("") || `<tr><td colspan="6" class="muted">등록된 상성 없음</td></tr>`;
+    }).join("") || `<tr><td colspan="7" class="muted">등록된 상성 없음</td></tr>`;
   }
 
   function scoreCell(pl) {
@@ -1142,10 +1218,37 @@ td input, td select { width: 100%; min-width: 48px; }
     if (picked.side === side && picked.lane === lane) { picked = null; renderAdjuster(); return; }
     swapSlots(picked.side, picked.lane, side, lane);
   });
-  $("flipRow").addEventListener("click", e => {
-    const lane = e.target.dataset.flip;
-    if (!lane || !current) return;
-    swapSlots("A", lane, "B", lane);
+  $("adjTeams").addEventListener("dragstart", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot || !current) return;
+    picked = { side: slot.dataset.side, lane: slot.dataset.lane };
+    e.dataTransfer.setData("text/plain", picked.side + ":" + picked.lane);
+    e.dataTransfer.effectAllowed = "move";
+    slot.classList.add("pick");
+    const held = heldPlayer();
+    $("holdBar").classList.add("on");
+    $("holdBar").textContent = held ? "집음: " + displayName(held) + " · 원하는 칸에 놓거나 클릭하세요" : "";
+  });
+  $("adjTeams").addEventListener("dragover", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot) return;
+    e.preventDefault();
+    slot.classList.add("dragover");
+  });
+  $("adjTeams").addEventListener("dragleave", e => {
+    const slot = e.target.closest(".slot");
+    if (slot) slot.classList.remove("dragover");
+  });
+  $("adjTeams").addEventListener("drop", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot || !current || !picked) return;
+    e.preventDefault();
+    if (picked.side === slot.dataset.side && picked.lane === slot.dataset.lane) {
+      picked = null;
+      renderAdjuster();
+      return;
+    }
+    swapSlots(picked.side, picked.lane, slot.dataset.side, slot.dataset.lane);
   });
   $("btnRestore").onclick = () => {
     if (!original) return;
@@ -1169,11 +1272,20 @@ td input, td select { width: 100%; min-width: 48px; }
     const a = $("muA").value, b = $("muB").value;
     if (a === b) { alert("서로 다른 선수를 고르세요."); return; }
     const val = clamp(Number($("muVal").value) || 0, -15, 15);
-    state.matchups.push({ lane: $("muLane").value, a, b, val, memo: $("muMemo").value.trim() });
+    state.matchups.push({ lane: $("muLane").value, a, b, val, rel: val > 0 ? ">" : val < 0 ? "<" : "=", memo: $("muMemo").value.trim() });
     $("muMemo").value = "";
     saveState();
     renderMatchups();
   };
+  function commitMatchupText(srcId) {
+    const result = applyMatchupText($(srcId).value);
+    saveState();
+    renderMatchups();
+    if (result.errors.length) alert("반영 " + result.ok + "건. 해석 실패: " + result.errors.join(" / "));
+    else alert("맞라인 " + result.ok + "건 반영");
+  }
+  $("btnMuText").onclick = () => commitMatchupText("muText");
+  $("btnDbMuText").onclick = () => commitMatchupText("dbMuText");
   $("muBody").addEventListener("click", e => {
     const i = e.target.dataset.mudel;
     if (i == null) return;
@@ -1247,7 +1359,7 @@ td input, td select { width: 100%; min-width: 48px; }
   saveState();
 
   window.__BALANCER__ = {
-    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, state: () => state
+    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, applyMatchupText, matchupRel, state: () => state
   };
 })();
 </script>
