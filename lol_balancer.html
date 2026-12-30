@@ -86,7 +86,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px;
 }
 .slot:hover { background: rgba(255,255,255,0.06); }
-.slot.pick { outline: 1px solid var(--gold); }
+.slot.pick { outline: 1px solid var(--gold); background: rgba(212,177,90,0.16); }
+.slot.dragover { outline: 1px dashed var(--gold); }
+.slot[draggable="true"] { cursor: grab; }
+.holdbar { display: none; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #243656; border: 1px solid var(--gold); }
+.holdbar.on { display: block; }
 .slot .off { color: var(--bad); }
 .shot { max-width: 100%; max-height: 220px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
 .rategrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin: 8px 0; }
@@ -156,8 +160,8 @@ td input, td select { width: 100%; min-width: 48px; }
     <div class="results" id="results"></div>
     <div class="card" id="adjuster" style="display:none; margin-top:12px">
       <h2>🛠 직접 조정</h2>
-      <div class="muted">선수를 클릭한 뒤 다른 슬롯을 클릭하면 즉시 교대합니다. 지표는 실시간 재계산됩니다.</div>
-      <div class="fliprow" id="flipRow"></div>
+      <div class="muted">선수를 집어서 원하는 칸에 놓으면 그 자리로 들어갑니다. 클릭으로 집은 뒤 목표 칸을 눌러도 됩니다. 지표는 실시간 재계산됩니다.</div>
+      <div class="holdbar" id="holdBar"></div>
       <div class="teams" id="adjTeams"></div>
       <div class="metrics" id="adjMetrics"></div>
       <div class="row">
@@ -664,7 +668,7 @@ td input, td select { width: 100%; min-width: 48px; }
       const pl = assign[lane];
       const sc = practical(pl, lane);
       const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
-      return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}">
+      return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}" ${clickable ? 'draggable="true"' : ""}>
         <span><span class="lane">${LANE_KO[lane]}</span> ${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
         <span class="score">${sc}</span>
       </div>`;
@@ -729,9 +733,16 @@ td input, td select { width: 100%; min-width: 48px; }
     return evaluate(current.assignA, current.assignB, currentOpt());
   }
 
+  function heldPlayer() {
+    if (!picked || !current) return null;
+    return (picked.side === "A" ? current.assignA : current.assignB)[picked.lane];
+  }
+
   function renderAdjuster() {
     if (!current) return;
-    $("flipRow").innerHTML = LANES.map(l => `<button data-flip="${l}">${LANE_KO[l]} A↔B</button>`).join("");
+    const held = heldPlayer();
+    $("holdBar").classList.toggle("on", !!held);
+    $("holdBar").textContent = held ? "집음: " + displayName(held) + " · 원하는 칸에 놓거나 클릭하세요" : "";
     $("adjTeams").innerHTML = `
       <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true)}</div>
       <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true)}</div>`;
@@ -1142,10 +1153,37 @@ td input, td select { width: 100%; min-width: 48px; }
     if (picked.side === side && picked.lane === lane) { picked = null; renderAdjuster(); return; }
     swapSlots(picked.side, picked.lane, side, lane);
   });
-  $("flipRow").addEventListener("click", e => {
-    const lane = e.target.dataset.flip;
-    if (!lane || !current) return;
-    swapSlots("A", lane, "B", lane);
+  $("adjTeams").addEventListener("dragstart", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot || !current) return;
+    picked = { side: slot.dataset.side, lane: slot.dataset.lane };
+    e.dataTransfer.setData("text/plain", picked.side + ":" + picked.lane);
+    e.dataTransfer.effectAllowed = "move";
+    slot.classList.add("pick");
+    const held = heldPlayer();
+    $("holdBar").classList.add("on");
+    $("holdBar").textContent = held ? "집음: " + displayName(held) + " · 원하는 칸에 놓거나 클릭하세요" : "";
+  });
+  $("adjTeams").addEventListener("dragover", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot) return;
+    e.preventDefault();
+    slot.classList.add("dragover");
+  });
+  $("adjTeams").addEventListener("dragleave", e => {
+    const slot = e.target.closest(".slot");
+    if (slot) slot.classList.remove("dragover");
+  });
+  $("adjTeams").addEventListener("drop", e => {
+    const slot = e.target.closest(".slot");
+    if (!slot || !current || !picked) return;
+    e.preventDefault();
+    if (picked.side === slot.dataset.side && picked.lane === slot.dataset.lane) {
+      picked = null;
+      renderAdjuster();
+      return;
+    }
+    swapSlots(picked.side, picked.lane, slot.dataset.side, slot.dataset.lane);
   });
   $("btnRestore").onclick = () => {
     if (!original) return;
