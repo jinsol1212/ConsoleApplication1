@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>롤 내전 자동 밸런싱 v3.9</title>
+<title>롤 내전 자동 밸런싱 v3.10</title>
 <style>
 :root {
   --bg: #0b1220;
@@ -114,7 +114,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.9 · 맞라인 점수 우선 · 팀 총합 차선 · 기호 맞라인 반영</div>
+    <div class="sub">v3.10 · 맞라인 점수 우선 · 팀 총합 차선 · 기호 값 반영</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -184,9 +184,9 @@ td input, td select { width: 100%; min-width: 48px; }
       </div>
       <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
       <h3 style="margin-top:12px">기호로 맞라인 입력</h3>
-      <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt; 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt; 시우</code><br>
-      <code>=</code> 맞라인 가능. <code>&gt;</code> <code>&lt;</code> 는 8점 정도 밀리지만 맞라인 가능. 팀 짤 때 반영됩니다.</p>
-      <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 > 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 > 은찬"></textarea>
+      <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt;8 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt;5 시우</code><br>
+      <code>=</code> 맞라인 가능, 값 0. <code>&gt;</code> <code>&lt;</code> 는 적은 값만큼 밀리지만 맞라인 가능. 양 선수 점수 차에 그 값을 반영합니다.</p>
+      <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 >3 은찬"></textarea>
       <button class="pri" id="btnMuText">기호 상성 반영</button>
       <table>
         <thead><tr><th>라인</th><th>A</th><th>관계</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
@@ -209,8 +209,8 @@ td input, td select { width: 100%; min-width: 48px; }
         <button class="bad" id="btnReset">초기 20인 리셋</button>
       </div>
       <h3>라인 맞대결 기호 입력</h3>
-      <p class="muted">선수 DB에서도 동일하게 입력합니다. <code>=</code> 맞라인 가능, <code>&gt;</code> <code>&lt;</code> 는 조금 밀려도 맞라인 가능. 예: <code>미드 진솔 &gt; 시우</code></p>
-      <textarea id="dbMuText" rows="4" style="width:100%; margin:6px 0" placeholder="미드 진솔 > 시우&#10;원딜 건민 = 진솔"></textarea>
+      <p class="muted">선수 DB에서도 동일하게 입력합니다. <code>&gt;</code> <code>&lt;</code> 뒤에는 값을 적습니다. 예: <code>미드 진솔 &gt;8 시우</code></p>
+      <textarea id="dbMuText" rows="4" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔"></textarea>
       <button id="btnDbMuText" style="margin-bottom:8px">DB에서 맞라인 반영</button>
       <div style="overflow:auto">
         <table>
@@ -475,13 +475,20 @@ td input, td select { width: 100%; min-width: 48px; }
     return "";
   }
   function explicitRel(lane, idA, idB) {
-    if (!state.options.matchup) return "";
+    const mu = explicitMatchup(lane, idA, idB);
+    return mu ? mu.rel : "";
+  }
+  function explicitMatchup(lane, idA, idB) {
+    if (!state.options.matchup) return null;
     for (const m of state.matchups) {
       if (m.lane !== lane || !m.rel) continue;
-      if (m.a === idA && m.b === idB) return m.rel;
-      if (m.a === idB && m.b === idA) return m.rel === ">" ? "<" : m.rel === "<" ? ">" : m.rel;
+      if (m.a === idA && m.b === idB) return { rel: m.rel, val: Number(m.val) || 0 };
+      if (m.a === idB && m.b === idA) {
+        const rel = m.rel === ">" ? "<" : m.rel === "<" ? ">" : m.rel;
+        return { rel, val: -(Number(m.val) || 0) };
+      }
     }
-    return "";
+    return null;
   }
   function canLane(lane, idA, idB) {
     const rel = explicitRel(lane, idA, idB);
@@ -489,10 +496,9 @@ td input, td select { width: 100%; min-width: 48px; }
   }
   function lanePair(lane, pa, pb) {
     const rawA = practical(pa, lane), rawB = practical(pb, lane);
-    const rel = explicitRel(lane, pa.id, pb.id);
-    if (rel === "=" || rel === ">" || rel === "<") {
-      const expect = rel === ">" ? 8 : rel === "<" ? -8 : 0;
-      return { a: rawA, b: rawB, gap: Math.abs((rawA - rawB) - expect), rawA, rawB, rel };
+    const mu = explicitMatchup(lane, pa.id, pb.id);
+    if (mu) {
+      return { a: rawA, b: rawB, gap: Math.abs((rawA - rawB) - mu.val), rawA, rawB, rel: mu.rel };
     }
     const sa = rawA + matchupBonus(lane, pa.id, pb.id);
     return { a: sa, b: rawB, gap: Math.abs(sa - rawB), rawA, rawB, rel: "" };
@@ -507,14 +513,15 @@ td input, td select { width: 100%; min-width: 48px; }
     const map = { 탑: "TOP", TOP: "TOP", 정글: "JGL", JGL: "JGL", JG: "JGL", 미드: "MID", MID: "MID", 원딜: "BOT", BOT: "BOT", ADC: "BOT", 서폿: "SUP", 서포터: "SUP", SUP: "SUP" };
     return map[token] || map[t] || "";
   }
-  function relToVal(rel) {
-    if (rel === ">") return 8;
-    if (rel === "<") return -8;
+  function relToVal(rel, amount) {
+    const n = clamp(Math.abs(Number(amount) || 0), 0, 30);
+    if (rel === ">") return n;
+    if (rel === "<") return -n;
     return 0;
   }
-  function upsertMatchupRel(lane, a, b, rel, memo) {
+  function upsertMatchupRel(lane, a, b, rel, memo, amount) {
     const existing = state.matchups.find(m => m.lane === lane && ((m.a === a && m.b === b) || (m.a === b && m.b === a)));
-    const val = relToVal(rel);
+    const val = relToVal(rel, amount);
     if (existing) {
       if (existing.a === a) { existing.b = b; existing.rel = rel; existing.val = val; }
       else { existing.a = a; existing.b = b; existing.rel = rel; existing.val = val; }
@@ -528,13 +535,15 @@ td input, td select { width: 100%; min-width: 48px; }
     const errors = [];
     let ok = 0;
     for (const line of lines) {
-      const m = line.match(/^(?:(\S+)\s+)?(.+?)\s*([><=])\s*(.+)$/);
+      const m = line.match(/^(?:(\S+)\s+)?(.+?)\s*([><=])\s*(\d+)?\s*(.+)$/);
       if (!m) { errors.push(line); continue; }
       const lane = laneFromToken(m[1] || "");
       const pa = findPlayerByName(m[2]);
-      const pb = findPlayerByName(m[4]);
+      const pb = findPlayerByName(m[5]);
+      const rel = m[3];
+      if ((rel === ">" || rel === "<") && m[4] == null) { errors.push(line); continue; }
       if (!lane || !pa || !pb || pa.id === pb.id) { errors.push(line); continue; }
-      upsertMatchupRel(lane, pa.id, pb.id, m[3], "기호 입력");
+      upsertMatchupRel(lane, pa.id, pb.id, rel, "기호 입력", rel === "=" ? 0 : m[4]);
       ok++;
     }
     return { ok, errors };
@@ -878,7 +887,7 @@ td input, td select { width: 100%; min-width: 48px; }
       return `<tr>
         <td>${LANE_KO[m.lane] || m.lane}</td>
         <td>${esc(a ? a.name : m.a)}</td>
-        <td>${esc(m.rel || (Number(m.val) > 0 ? ">" : Number(m.val) < 0 ? "<" : "="))}</td>
+        <td>${esc((m.rel || (Number(m.val) > 0 ? ">" : Number(m.val) < 0 ? "<" : "=")) + (m.rel && m.rel !== "=" ? String(Math.abs(Number(m.val) || 0)) : ""))}</td>
         <td>${esc(b ? b.name : m.b)}</td>
         <td>${m.val}</td>
         <td>${esc(m.memo || "")}</td>
