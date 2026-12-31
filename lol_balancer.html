@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>롤 내전 자동 밸런싱 v3.11</title>
+<title>롤 내전 자동 밸런싱 v3.12</title>
 <style>
 :root {
   --bg: #0b1220;
@@ -78,6 +78,21 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .match.sel { border-color: var(--gold); }
 .metrics { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
 .metrics b { color: var(--text); }
+.diffbox { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.diffhead, .diffrow { display: grid; grid-template-columns: 64px 52px 64px 1fr; gap: 6px; align-items: center; padding: 5px 8px; font-size: 12px; }
+.diffhead { background: #10192b; font-weight: 700; }
+.diffrow { border-top: 1px solid var(--line); }
+.diffrow .da, .diffhead .da { text-align: right; color: #93c5fd; }
+.diffrow .db, .diffhead .db { color: #fca5a5; }
+.diffrow .lane { text-align: center; }
+.dg { font-weight: 700; }
+.dg.a { color: #93c5fd; }
+.dg.b { color: #fca5a5; }
+.dg.even { color: var(--ok); }
+.bar { height: 8px; border-radius: 99px; background: #243044; overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.bar .ba { background: #3b82f6; }
+.bar .bb { background: #ef4444; }
 .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .team { border-radius: 8px; padding: 8px; }
 .team.a { background: #13233f; }
@@ -114,7 +129,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.11 · 맞라인 점수 우선 · 기호는 두 점수 합쳐 재분배</div>
+    <div class="sub">v3.12 · 맞라인 점수 우선 · Fast-Elo 변동폭 축소</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -242,7 +257,7 @@ td input, td select { width: 100%; min-width: 48px; }
           <label>MVP <select id="mvpSel"></select></label>
         </div>
         <div class="rategrid" id="rateGrid"></div>
-        <p class="muted">평점 1~10, 기본 5. 승리 시 고평점일수록 Base 상승폭 증가, 패배 시 고평점이면 하락폭 감소. MVP는 추가 보정.</p>
+        <p class="muted">승리: 평점 1~2 +0, 3~4 +1, 5 +2, 6~8 +3, 9~10 +4. 패배: 1~2 -4, 3~4 -3, 5 -2, 6~8 -1, 9~10 0. 라인%는 자동으로 바뀌지 않습니다.</p>
         <h3>전적 스크린샷</h3>
         <div class="row">
           <input type="file" id="shotFile" accept="image/*">
@@ -260,7 +275,11 @@ td input, td select { width: 100%; min-width: 48px; }
     </div>
     <div class="card" style="margin-top:12px">
       <h2>누적 경기 기록</h2>
-      <button class="bad" id="btnUndo">최근 경기 되돌리기</button>
+      <div class="row">
+        <button class="bad" id="btnUndo">최근 경기 되돌리기</button>
+        <button id="btnRebuild">전적 기준 점수 다시 계산</button>
+      </div>
+      <div class="muted" id="rebuildNote" style="margin-top:8px"></div>
       <div class="hist" id="hist" style="margin-top:8px"></div>
     </div>
   </section>
@@ -385,7 +404,8 @@ td input, td select { width: 100%; min-width: 48px; }
       matchups: [],
       history: [],
       options: Object.fromEntries(OPT_DEFS.map(o => [o[0], o[2]])),
-      hardCap: 15
+      hardCap: 15,
+      eloRev: 2
     };
   }
 
@@ -401,7 +421,8 @@ td input, td select { width: 100%; min-width: 48px; }
         matchups: Array.isArray(data.matchups) ? data.matchups : [],
         history: Array.isArray(data.history) ? data.history : [],
         options: Object.assign(base.options, data.options || {}),
-        hardCap: clamp(Number(data.hardCap) || 15, 8, 30)
+        hardCap: clamp(Number(data.hardCap) || 15, 8, 30),
+        eloRev: Number(data.eloRev) || 0
       };
     } catch (e) {
       return defaultState();
@@ -419,7 +440,8 @@ td input, td select { width: 100%; min-width: 48px; }
         matchups: state.matchups,
         history: state.history,
         options: state.options,
-        hardCap: state.hardCap
+        hardCap: state.hardCap,
+        eloRev: state.eloRev || 0
       }));
       $("saveState").textContent = "저장됨 " + new Date().toLocaleTimeString("ko-KR");
     } catch (e) {
@@ -810,16 +832,29 @@ td input, td select { width: 100%; min-width: 48px; }
   function metricsHtml(ev) {
     return `
       <span>최대 격차 <b>${ev.maxGap}</b></span>
-      <span>SSE <b>${ev.sse.toFixed(1)}</b></span>
-      <span>Base 총점 <b>${ev.baseA}</b> vs <b>${ev.baseB}</b> (차 ${ev.totalDiff})</span>
-      <span>라인합 <b>${ev.sumA}</b> vs <b>${ev.sumB}</b> (차 ${ev.laneDiff})</span>
-      <span>바텀 차 <b>${ev.botDiff}</b></span>
-      <span>정글 주도권 <b>${ev.jglA && ev.jglB ? "양팀 충족" : "미충족"}</b></span>
-      <span>오더 <b>${ev.orderA} / ${ev.orderB}</b></span>
-      <span>소통 평균 <b>${ev.commA.toFixed(1)} / ${ev.commB.toFixed(1)}</b></span>
+      <span>Base 차 <b>${ev.totalDiff}</b></span>
       <span>맞라인 가능 <b>${ev.canLanes || 0}</b>/5</span>
-      <span>역할비용 <b>${ev.roleCost}</b></span>
-      <span>패널티 <b>${ev.penalty.toFixed(1)}</b></span>`;
+      <span>정글 주도권 <b>${ev.jglA && ev.jglB ? "양팀 충족" : "미충족"}</b></span>`;
+  }
+  function diffHtml(ev) {
+    const baseSum = Math.max(1, ev.baseA + ev.baseB);
+    const rows = LANES.map(lane => {
+      const g = ev.gaps[lane];
+      const lead = g.gap === 0 ? "even" : g.a > g.b ? "a" : "b";
+      const label = lead === "even" ? "동일" : (lead === "a" ? "A" : "B") + " +" + fmtScore(g.gap);
+      const sum = Math.max(1, Number(g.a) + Number(g.b));
+      return `<div class="diffrow">
+        <span class="da">${fmtScore(g.a)}</span>
+        <span class="lane">${LANE_KO[lane]}</span>
+        <span class="db">${fmtScore(g.b)}</span>
+        <span><span class="bar"><i class="ba" style="width:${(Number(g.a) / sum) * 100}%"></i><i class="bb" style="width:${(Number(g.b) / sum) * 100}%"></i></span> <span class="dg ${lead}">${label}</span></span>
+      </div>`;
+    }).join("");
+    return `<div class="diffbox">
+      <div class="diffhead"><span class="da">A ${ev.baseA}</span><span class="lane">Base</span><span class="db">B ${ev.baseB}</span><span class="dg ${ev.baseA === ev.baseB ? "even" : ev.baseA > ev.baseB ? "a" : "b"}">${ev.baseA === ev.baseB ? "동일" : (ev.baseA > ev.baseB ? "A" : "B") + " +" + ev.totalDiff}</span></div>
+      <div class="diffrow"><span class="da"></span><span class="lane"></span><span class="db"></span><span class="bar"><i class="ba" style="width:${(ev.baseA / baseSum) * 100}%"></i><i class="bb" style="width:${(ev.baseB / baseSum) * 100}%"></i></span></div>
+      ${rows}
+    </div>`;
   }
 
   function renderResults() {
@@ -827,6 +862,7 @@ td input, td select { width: 100%; min-width: 48px; }
       <div class="match${current && current.idx === i && !current.manual ? " sel" : ""}" data-idx="${i}">
         <h3>${i + 1}안</h3>
         <div class="metrics">${metricsHtml(r.ev)}</div>
+        ${diffHtml(r.ev)}
         <div class="teams">
           <div class="team a"><b>A팀 Base ${r.ev.baseA}</b>${teamHtml(r.assignA, "A", false, r.assignB)}</div>
           <div class="team b"><b>B팀 Base ${r.ev.baseB}</b>${teamHtml(r.assignB, "B", false, r.assignA)}</div>
@@ -879,7 +915,7 @@ td input, td select { width: 100%; min-width: 48px; }
     $("adjTeams").innerHTML = `
       <div class="team a"><b>A팀</b>${teamHtml(current.assignA, "A", true, current.assignB)}</div>
       <div class="team b"><b>B팀</b>${teamHtml(current.assignB, "B", true, current.assignA)}</div>`;
-    $("adjMetrics").innerHTML = metricsHtml(liveEval());
+    $("adjMetrics").innerHTML = diffHtml(liveEval()) + `<div class="metrics">${metricsHtml(liveEval())}</div>`;
   }
 
   function swapSlots(s1, l1, s2, l2) {
@@ -971,6 +1007,7 @@ td input, td select { width: 100%; min-width: 48px; }
         `<label>${esc(pl.name)} <input type="number" min="1" max="10" value="5" data-rate="${esc(pl.id)}" style="width:56px"></label>`
       ).join("");
     }
+    $("rebuildNote").textContent = rebuildNote;
     $("hist").innerHTML = state.history.slice().reverse().map(h => {
       const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
       const mvp = h.mvpName ? " · MVP " + h.mvpName : "";
@@ -984,24 +1021,165 @@ td input, td select { width: 100%; min-width: 48px; }
     }).join("") || `<div class="muted">기록 없음</div>`;
   }
 
-  function applyLaneDelta(pl, lane, delta) {
-    const base = Number(pl.base);
-    let next = clamp(practical(pl, lane) + delta, 0, base);
-    const pct = base <= 0 ? 0 : 100 * Math.sqrt(next / base);
-    pl.pct[lane] = Math.round(pct * 10) / 10;
-  }
-
   function ratingOf(id) {
     const el = document.querySelector(`[data-rate="${id}"]`);
     return clamp(Number(el && el.value) || 5, 1, 10);
   }
 
   function eloDelta(pl, won, rating, isMvp) {
-    const place = pl.games < 5;
-    const base = place ? 5 : 2;
+    const r = clamp(Number(rating) || 5, 1, 10);
+    if (won) {
+      if (r <= 2) return 0;
+      if (r <= 4) return 1;
+      if (r === 5) return 2;
+      if (r <= 8) return 3;
+      return 4;
+    }
+    if (r <= 2) return -4;
+    if (r <= 4) return -3;
+    if (r === 5) return -2;
+    if (r <= 8) return -1;
+    return 0;
+  }
+
+  const ELO_REV = 2;
+  let rebuildNote = "";
+
+  function snapPlayers(snap) {
+    if (Array.isArray(snap)) return snap;
+    return (snap && snap.players) || [];
+  }
+  function snapMatchups(snap) {
+    if (snap && !Array.isArray(snap) && Array.isArray(snap.matchups)) return snap.matchups;
+    return state.matchups;
+  }
+  function named(list, name) {
+    return (list || []).find(p => p && p.name === name) || null;
+  }
+  function oldPlaceDelta(games, won, rating, isMvp) {
+    const base = (Number(games) || 0) < 5 ? 5 : 2;
     let d = won ? base * (0.5 + rating / 10) : -base * (1.5 - rating / 10);
     if (isMvp) d += won ? 2 : 1;
     return Math.round(d);
+  }
+  function oldSmallDelta(won, rating, isMvp) {
+    let d = (won ? 2 : -2) + (rating - 5) * 0.2;
+    if (isMvp && won) d += 1;
+    return Math.round(d);
+  }
+  function ratingFits(before, after, delta) {
+    return clamp(Number(before.base) + delta, 1, 99) === Number(after.base);
+  }
+  function recoverRating(h, name, team, before, after) {
+    if (h.ratings) {
+      const id = before && before.id;
+      const stored = id && h.ratings[id] != null ? h.ratings[id] : h.ratings[name];
+      if (stored != null) return clamp(Number(stored) || 5, 1, 10);
+    }
+    if (before && after && (Number(after.ratingN) || 0) === (Number(before.ratingN) || 0) + 1) {
+      const r = (Number(after.ratingSum) || 0) - (Number(before.ratingSum) || 0);
+      if (r >= 1 && r <= 10) return r;
+    }
+    if (!before || !after) return 5;
+    const won = h.winner === team;
+    const isMvp = h.mvpId === before.id || h.mvpName === name;
+    const hits = [];
+    for (let r = 1; r <= 10; r++) {
+      if (ratingFits(before, after, oldPlaceDelta(before.games, won, r, isMvp))) hits.push(r);
+      else if (ratingFits(before, after, oldSmallDelta(won, r, isMvp))) hits.push(r);
+      else if (ratingFits(before, after, eloDelta(before, won, r, isMvp))) hits.push(r);
+    }
+    if (!hits.length) return 5;
+    hits.sort((a, b) => Math.abs(a - 5) - Math.abs(b - 5) || a - b);
+    return hits[0];
+  }
+
+  function rebuildFromHistory() {
+    const hist = state.history || [];
+    if (!hist.length) {
+      state.eloRev = ELO_REV;
+      return false;
+    }
+    const originals = hist.map(h => clone(h.snapshot));
+    const played = new Set();
+    hist.forEach(h => (h.namesA || []).concat(h.namesB || []).forEach(n => played.add(n)));
+    const firstSeen = name => {
+      for (let i = 0; i < originals.length; i++) {
+        const pl = named(snapPlayers(originals[i]), name);
+        if (pl) return normPlayer(clone(pl));
+      }
+      return named(state.players, name);
+    };
+    const working = state.players.map(pl => normPlayer(clone(pl)));
+    const ensure = src => {
+      if (!src) return null;
+      return working.find(p => p.id === src.id) || named(working, src.name) || null;
+    };
+    played.forEach(name => {
+      const src = firstSeen(name);
+      const pl = ensure(src);
+      if (!pl || !src) return;
+      pl.base = src.base;
+      pl.pct = clone(src.pct || pl.pct);
+      pl.games = src.games || 0;
+      pl.wins = src.wins || 0;
+      pl.losses = src.losses || 0;
+      pl.mvp = src.mvp || 0;
+      pl.ratingSum = src.ratingSum || 0;
+      pl.ratingN = src.ratingN || 0;
+    });
+    hist.forEach((h, i) => {
+      const before = snapPlayers(originals[i]).map(normPlayer);
+      const after = (i + 1 < originals.length ? snapPlayers(originals[i + 1]) : state.players).map(normPlayer);
+      h.snapshot = { players: clone(working), matchups: clone(snapMatchups(originals[i])) };
+      const ratings = {};
+      const applyName = (name, team) => {
+        const pl = named(working, name);
+        if (!pl) return;
+        const b = named(before, name);
+        const a = named(after, name);
+        const rating = recoverRating(h, name, team, b, a);
+        ratings[pl.id] = rating;
+        const won = h.winner === team;
+        const isMvp = h.mvpId === pl.id || h.mvpName === name;
+        pl.base = clamp(Number(pl.base) + eloDelta(pl, won, rating, isMvp), 1, 99);
+        pl.games += 1;
+        if (won) pl.wins += 1; else pl.losses += 1;
+        pl.ratingSum = (pl.ratingSum || 0) + rating;
+        pl.ratingN = (pl.ratingN || 0) + 1;
+        if (isMvp) pl.mvp = (pl.mvp || 0) + 1;
+      };
+      (h.namesA || []).forEach(name => applyName(name, "A"));
+      (h.namesB || []).forEach(name => applyName(name, "B"));
+      h.ratings = ratings;
+    });
+    const current = new Map(state.players.map(pl => [pl.id, pl]));
+    working.forEach(pl => {
+      const cur = current.get(pl.id);
+      if (!cur) return;
+      pl.nick = cur.nick;
+      pl.tier = cur.tier;
+      pl.roles = cur.roles;
+      pl.comm = cur.comm;
+      pl.order = cur.order;
+      pl.name = cur.name;
+      if (!played.has(cur.name)) {
+        pl.base = cur.base;
+        pl.pct = clone(cur.pct);
+        pl.games = cur.games;
+        pl.wins = cur.wins;
+        pl.losses = cur.losses;
+        pl.mvp = cur.mvp;
+        pl.ratingSum = cur.ratingSum;
+        pl.ratingN = cur.ratingN;
+      }
+      pl._sc = null;
+    });
+    state.players = working;
+    state.eloRev = ELO_REV;
+    rebuildNote = "저장된 전적 " + hist.length + "경기를 새 점수표로 다시 반영했습니다. 라인%는 기록 전 값으로 되돌렸습니다.";
+    clearScoreCache();
+    return true;
   }
 
   function findMatchup(lane, idA, idB) {
@@ -1045,10 +1223,12 @@ td input, td select { width: 100%; min-width: 48px; }
       lanes[l] = document.querySelector(`[data-lane-res="${l}"]`).value;
     });
     const snap = { players: clone(state.players), matchups: clone(state.matchups) };
+    const ratings = {};
     const applyTeam = (assign, team) => {
       LANES.forEach(lane => {
         const pl = byId(assign[lane].id);
         const rating = ratingOf(pl.id);
+        ratings[pl.id] = rating;
         const won = winner === team;
         const d = eloDelta(pl, won, rating, mvpId === pl.id);
         pl.base = clamp(Number(pl.base) + d, 1, 99);
@@ -1057,9 +1237,6 @@ td input, td select { width: 100%; min-width: 48px; }
         pl.ratingSum = (pl.ratingSum || 0) + rating;
         pl.ratingN = (pl.ratingN || 0) + 1;
         if (mvpId === pl.id) pl.mvp = (pl.mvp || 0) + 1;
-        const lr = lanes[lane];
-        if (lr === "draw") return;
-        applyLaneDelta(pl, lane, lr === team ? 2 : -2);
       });
     };
     applyTeam(confirmed.assignA, "A");
@@ -1075,8 +1252,10 @@ td input, td select { width: 100%; min-width: 48px; }
       autoMatchups,
       namesA: LANES.map(l => confirmed.assignA[l].name),
       namesB: LANES.map(l => confirmed.assignB[l].name),
+      ratings,
       snapshot: snap
     });
+    state.eloRev = ELO_REV;
     clearScoreCache();
     saveState();
     confirmed = {
@@ -1205,6 +1384,8 @@ td input, td select { width: 100%; min-width: 48px; }
         state.history = Array.isArray(data.history) ? data.history : [];
         if (data.options) state.options = Object.assign(state.options, data.options);
         if (data.hardCap) state.hardCap = clamp(Number(data.hardCap), 8, 30);
+        state.eloRev = Number(data.eloRev) || 0;
+        if (state.history.length && state.eloRev !== ELO_REV) rebuildFromHistory();
         selected = new Set();
         saveState();
         renderAll();
@@ -1413,6 +1594,13 @@ td input, td select { width: 100%; min-width: 48px; }
   };
   $("btnApplyElo").onclick = applyElo;
   $("btnUndo").onclick = undoLast;
+  $("btnRebuild").onclick = () => {
+    if (!state.history.length) { alert("다시 계산할 전적이 없습니다."); return; }
+    if (!confirm("저장된 전적을 새 점수표로 다시 반영할까요? 경기 결과로 바뀐 Base와 라인%가 다시 계산됩니다.")) return;
+    rebuildFromHistory();
+    saveState();
+    renderAll();
+  };
   $("shotFile").onchange = e => { if (e.target.files[0]) setShot(e.target.files[0]); };
   $("btnOcr").onclick = () => { runOcr(); };
   document.addEventListener("paste", e => {
@@ -1423,11 +1611,12 @@ td input, td select { width: 100%; min-width: 48px; }
     setShot(item.getAsFile());
   });
 
+  if (state.history.length && state.eloRev !== ELO_REV) rebuildFromHistory();
   renderAll();
   saveState();
 
   window.__BALANCER__ = {
-    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, applyMatchupText, matchupRel, state: () => state
+    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, applyMatchupText, matchupRel, rebuildFromHistory, state: () => state
   };
 })();
 </script>
