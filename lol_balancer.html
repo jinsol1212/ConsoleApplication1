@@ -135,6 +135,8 @@ th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: lef
 #playerCard table, #tab-elo .hist table { min-width: 0; width: 100%; font-size: 13px; }
 #playerCard th, #playerCard td, #tab-elo .hist th, #tab-elo .hist td { white-space: nowrap; }
 #tab-elo .hist .match { overflow-x: auto; }
+#tab-elo .hist input[data-hist-champ] { min-width: 96px; }
+#tab-elo .hist input[data-hist-k], #tab-elo .hist input[data-hist-d], #tab-elo .hist input[data-hist-a] { min-width: 48px; }
 .statline { display: flex; gap: 8px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
 .statline b { min-width: 72px; }
 #shotView {
@@ -1300,32 +1302,135 @@ td input, td select { width: 100%; min-width: 48px; }
       fillChampList();
     }
     $("rebuildNote").textContent = rebuildNote;
-    $("hist").innerHTML = state.history.slice().reverse().map(h => {
+    $("hist").innerHTML = state.history.slice().reverse().map((h, revI) => {
       const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
       const mvp = h.mvpName ? " · MVP " + h.mvpName : "";
       const auto = (h.autoMatchups && h.autoMatchups.length) ? "<div class=\"muted\">자동 상성 " + h.autoMatchups.map(esc).join(", ") + "</div>" : "";
-      const lines = (h.lines && h.lines.length) ? h.lines : fallbackLines(h);
+      const idx = state.history.length - 1 - revI;
+      const lines = ensureHistLines(h);
       const table = `<table>
         <thead><tr><th>팀</th><th>라인</th><th>선수</th><th>챔피언</th><th>KDA</th><th>평점</th></tr></thead>
-        <tbody>${lines.map(r => `<tr>
+        <tbody>${lines.map((r, i) => `<tr>
           <td>${esc(r.team || "")}</td>
           <td>${esc(LANE_KO[r.lane] || r.lane || "-")}</td>
           <td>${esc(r.name || "")}</td>
-          <td>${esc(r.champ || "-")}</td>
-          <td>${kdaText(numOrNull(r.k), numOrNull(r.d), numOrNull(r.a))}</td>
+          <td><input data-hist-champ="${idx}" data-line="${i}" list="champList" value="${esc(r.champ || "")}" placeholder="챔피언"></td>
+          <td>
+            <input data-hist-k="${idx}" data-line="${i}" type="number" min="0" value="${r.k == null ? "" : r.k}" style="width:48px">
+            <input data-hist-d="${idx}" data-line="${i}" type="number" min="0" value="${r.d == null ? "" : r.d}" style="width:48px">
+            <input data-hist-a="${idx}" data-line="${i}" type="number" min="0" value="${r.a == null ? "" : r.a}" style="width:48px">
+          </td>
           <td>${r.rating == null ? "-" : r.rating}</td>
         </tr>`).join("")}</tbody>
       </table>`;
-      const shot = h.shot ? `<img class="shot histshot" src="${h.shot}" alt="경기 스크린샷">` : `<div class="muted">스크린샷 없음</div>`;
-      return `<div class="match">
+      const shotSrc = histShots[idx] || h.shot || "";
+      const shot = shotSrc ? `<img class="shot histshot" src="${shotSrc}" alt="경기 스크린샷">` : `<div class="muted">스크린샷 없음</div>`;
+      return `<div class="match" data-hist="${idx}">
         <div><b>${esc(when)}</b> · 승 ${h.winner}팀${esc(mvp)}</div>
         <div class="who">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
         <div class="who">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
         ${table}
+        <div class="row" style="margin-top:8px">
+          <input type="file" accept="image/*" data-hist-file="${idx}">
+          <button type="button" data-hist-ocr="${idx}">스크린샷 분석</button>
+          <button type="button" class="ok" data-hist-save="${idx}">분석 저장</button>
+        </div>
+        <div class="muted" data-hist-note="${idx}">이전 경기에 스크린샷을 넣고 분석한 뒤 저장하세요.</div>
         ${shot}
         ${auto}
       </div>`;
     }).join("") || `<div class="muted">기록 없음</div>`;
+  }
+
+  const histShots = {};
+  function ensureHistLines(h) {
+    const src = (h.lines && h.lines.length) ? h.lines : fallbackLines(h);
+    return src.map(r => {
+      const pl = state.players.find(p => p.id === r.id || p.name === r.name);
+      return Object.assign({}, r, { id: r.id || (pl && pl.id) || "" });
+    });
+  }
+  function histPool(h) {
+    return (h.namesA || []).concat(h.namesB || []).map(name => {
+      return state.players.find(p => p.name === name) || { id: name, name, nick: "" };
+    });
+  }
+  function readHistLines(idx) {
+    const h = state.history[idx];
+    return ensureHistLines(h).map((r, i) => {
+      const champ = document.querySelector(`[data-hist-champ="${idx}"][data-line="${i}"]`);
+      const k = document.querySelector(`[data-hist-k="${idx}"][data-line="${i}"]`);
+      const d = document.querySelector(`[data-hist-d="${idx}"][data-line="${i}"]`);
+      const a = document.querySelector(`[data-hist-a="${idx}"][data-line="${i}"]`);
+      return Object.assign({}, r, {
+        champ: champ ? champ.value.trim() : (r.champ || ""),
+        k: k ? numOrNull(k.value) : numOrNull(r.k),
+        d: d ? numOrNull(d.value) : numOrNull(r.d),
+        a: a ? numOrNull(a.value) : numOrNull(r.a)
+      });
+    });
+  }
+  function histNote(idx, text) {
+    const el = document.querySelector(`[data-hist-note="${idx}"]`);
+    if (el) el.textContent = text;
+  }
+  async function setHistShot(idx, file) {
+    if (!file || !state.history[idx]) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      histShots[idx] = await compressShot(String(reader.result));
+      const card = document.querySelector(`[data-hist="${idx}"]`);
+      if (!card) return;
+      let img = card.querySelector("img.histshot");
+      if (!img) {
+        img = document.createElement("img");
+        img.className = "shot histshot";
+        img.alt = "경기 스크린샷";
+        card.appendChild(img);
+      }
+      img.src = histShots[idx];
+      histNote(idx, "스크린샷 준비됨. 분석하거나 바로 저장하세요.");
+    };
+    reader.readAsDataURL(file);
+  }
+  async function analyzeHist(idx) {
+    const h = state.history[idx];
+    const shot = histShots[idx] || (h && h.shot) || "";
+    if (!h || !shot) { histNote(idx, "스크린샷을 먼저 넣으세요."); return; }
+    histNote(idx, "분석 중...");
+    try {
+      const text = await ocrText(shot);
+      const parsed = parseOcr(text, histPool(h));
+      (parsed.picks || []).forEach(p => {
+        const line = ensureHistLines(h).findIndex(r => r.id === p.id || r.name === (byId(p.id) && byId(p.id).name) || r.name === p.id);
+        if (line < 0) return;
+        const champ = document.querySelector(`[data-hist-champ="${idx}"][data-line="${line}"]`);
+        const k = document.querySelector(`[data-hist-k="${idx}"][data-line="${line}"]`);
+        const d = document.querySelector(`[data-hist-d="${idx}"][data-line="${line}"]`);
+        const a = document.querySelector(`[data-hist-a="${idx}"][data-line="${line}"]`);
+        if (champ && p.champ) champ.value = p.champ;
+        if (k && p.k != null) k.value = p.k;
+        if (d && p.d != null) d.value = p.d;
+        if (a && p.a != null) a.value = p.a;
+      });
+      const names = parsed.matched.map(p => p.name).join(", ") || "없음";
+      histNote(idx, "분석 완료. 매칭 선수: " + names +
+        (parsed.winHint ? " · 승리 감지" : "") + (parsed.loseHint ? " · 패배 감지" : "") +
+        ". 확인한 뒤 분석 저장을 누르세요.");
+    } catch (e) {
+      histNote(idx, e.message || String(e));
+    }
+  }
+  function saveHist(idx) {
+    const h = state.history[idx];
+    if (!h) return;
+    h.lines = readHistLines(idx);
+    if (histShots[idx]) h.shot = histShots[idx];
+    delete histShots[idx];
+    saveState();
+    renderElo();
+    histNote(idx, "저장했습니다.");
+    if (dbFocus) renderPlayer();
   }
 
   function fallbackLines(h) {
@@ -1678,12 +1783,12 @@ td input, td select { width: 100%; min-width: 48px; }
     return result && result.data ? result.data.text : "";
   }
 
-  function parseOcr(text) {
+  function parseOcr(text, pool) {
     const raw = String(text || "");
     const compact = raw.replace(/\s+/g, "").toLowerCase();
     const winHint = /승리|victory|youwin/.test(compact);
     const loseHint = /패배|defeat|youlose/.test(compact);
-    const pool = confirmed ? matchPlayers().map(pl => byId(pl.id) || pl) : state.players;
+    pool = pool || (confirmed ? matchPlayers().map(pl => byId(pl.id) || pl) : state.players);
     const matched = pool.filter(pl => {
       const keys = [pl.name].concat(nickList(pl));
       return keys.some(k => k && compact.includes(k.replace(/\s+/g, "").toLowerCase()));
@@ -2006,7 +2111,16 @@ td input, td select { width: 100%; min-width: 48px; }
   };
   $("shotFile").onchange = e => { if (e.target.files[0]) setShot(e.target.files[0]); };
   $("btnOcr").onclick = () => { runOcr(); };
+  $("hist").addEventListener("change", e => {
+    const idx = e.target.dataset.histFile;
+    if (idx == null || !e.target.files[0]) return;
+    setHistShot(Number(idx), e.target.files[0]);
+  });
   $("hist").addEventListener("click", e => {
+    const ocr = e.target.closest("[data-hist-ocr]");
+    if (ocr) { analyzeHist(Number(ocr.dataset.histOcr)); return; }
+    const save = e.target.closest("[data-hist-save]");
+    if (save) { saveHist(Number(save.dataset.histSave)); return; }
     const img = e.target.closest("img.histshot");
     if (!img) return;
     $("shotViewImg").src = img.src;
