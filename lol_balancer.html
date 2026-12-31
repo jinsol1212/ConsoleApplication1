@@ -73,7 +73,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .opts label { color: var(--text); }
 .results { display: grid; gap: 10px; margin-top: 12px; }
 .match {
-  border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: var(--panel2); max-width: 820px;
 }
 .match.sel { border-color: var(--gold); }
 .metrics { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); margin: 6px 0; }
@@ -93,23 +93,30 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .bar i { display: block; height: 100%; }
 .bar .ba { background: #3b82f6; }
 .bar .bb { background: #ef4444; }
-.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.team { border-radius: 8px; padding: 8px; }
-.team.a { background: #13233f; }
-.team.b { background: #3f1717; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 760px; }
+.team { border-radius: 10px; padding: 10px; border: 1px solid transparent; }
+.team.a { background: #10203a; border-color: #3b82f6; }
+.team.b { background: #3a1414; border-color: #ef4444; }
+.team > b { display: block; margin-bottom: 8px; font-size: 16px; color: #fff; }
 .slot {
-  display: flex; justify-content: space-between; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; font-size: 13px;
+  display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  margin-top: 6px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,0.22); background: rgba(6, 12, 24, 0.72);
+  font-size: 15px; color: #f8fafc;
 }
-.slot:hover { background: rgba(255,255,255,0.06); }
-.slot.pick { outline: 1px solid var(--gold); background: rgba(212,177,90,0.16); }
-.slot.dragover { outline: 1px dashed var(--gold); }
+.slot:hover { background: rgba(255,255,255,0.08); }
+.slot.pick { outline: 2px solid var(--gold); background: rgba(212,177,90,0.2); }
+.slot.dragover { outline: 2px dashed var(--gold); }
 .slot[draggable="true"] { cursor: grab; }
+.slot .who { font-weight: 700; min-width: 0; }
+.slot .role { color: #d6e2f5; font-size: 12px; font-weight: 700; }
+.slot .score { font-size: 17px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
 .holdbar { display: none; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #243656; border: 1px solid var(--gold); }
 .holdbar.on { display: block; }
-.slot .off { color: var(--bad); }
+.slot .off { color: #fecaca; font-size: 12px; font-weight: 700; }
 .shot { max-width: 100%; max-height: 220px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; }
 .rategrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; margin: 8px 0; }
-.lane { color: var(--muted); width: 36px; }
+.lane { color: #fde68a; font-weight: 800; width: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: middle; }
 #tab-db table { min-width: 1280px; }
@@ -121,7 +128,7 @@ td input, td select { width: 100%; min-width: 48px; }
 .hist { display: grid; gap: 8px; }
 .fliprow { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
 @media (max-width: 800px) {
-  .teams { grid-template-columns: 1fr; }
+  .teams { grid-template-columns: 1fr; max-width: none; }
 }
 </style>
 </head>
@@ -173,7 +180,7 @@ td input, td select { width: 100%; min-width: 48px; }
     </div>
     <div class="banner" id="capBanner">Hard Cap을 만족하는 조합이 없습니다. 근접 최적안을 표시합니다.</div>
     <div class="results" id="results"></div>
-    <div class="card" id="adjuster" style="display:none; margin-top:12px">
+    <div class="card" id="adjuster" style="display:none; margin-top:12px; max-width:820px">
       <h2>🛠 직접 조정</h2>
       <div class="muted">선수를 집어서 원하는 칸에 놓으면 그 자리로 들어갑니다. 클릭으로 집은 뒤 목표 칸을 눌러도 됩니다. 지표는 실시간 재계산됩니다.</div>
       <div class="holdbar" id="holdBar"></div>
@@ -823,7 +830,8 @@ td input, td select { width: 100%; min-width: 48px; }
       const sc = scoreLabel(pl, lane, opp && opp[lane]);
       const pick = clickable && picked && picked.side === side && picked.lane === lane ? " pick" : "";
       return `<div class="slot${pick}" data-side="${side}" data-lane="${lane}" ${clickable ? 'draggable="true"' : ""}>
-        <span><span class="lane">${LANE_KO[lane]}</span> ${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"muted"}">${roleFitLabel(pl, lane)}</span></span>
+        <span class="lane">${LANE_KO[lane]}</span>
+        <span class="who">${esc(displayName(pl))} <span class="tier t${esc(pl.tier)}">${esc(pl.tier)}</span> <span class="${roleFitLabel(pl, lane)==="비주"?"off":"role"}">${roleFitLabel(pl, lane)}</span></span>
         <span class="score">${sc}</span>
       </div>`;
     }).join("");
