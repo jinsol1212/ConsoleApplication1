@@ -154,8 +154,11 @@ td input, td select { width: 100%; min-width: 48px; }
 #tab-db td input, #tab-db td select { min-height: 34px; font-weight: 700; }
 #tab-db td.score { color: #f8fafc; font-size: 13px; font-weight: 700; line-height: 1.4; }
 #tab-db input[data-f="name"], #tab-db input[data-f="base"] { font-size: 15px; }
-#tab-db th[data-sort] { cursor: pointer; user-select: none; }
-#tab-db th[data-sort]:hover, #tab-db th.sorted { color: #fff; }
+#tab-db th button[data-sort] {
+  cursor: pointer; user-select: none; width: 100%; text-align: left;
+  background: transparent; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 700;
+}
+#tab-db th button[data-sort]:hover, #tab-db th.sorted button { color: #fff; }
 .laneres {
   display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center;
   max-width: 760px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
@@ -280,13 +283,37 @@ td input, td select { width: 100%; min-width: 48px; }
         <input type="file" id="importFile" accept="application/json" hidden>
         <button class="bad" id="btnReset">초기 20인 리셋</button>
       </div>
+      <div class="row" style="margin-bottom:8px">
+        <label>정렬
+          <select id="dbSortKey">
+            <option value="">기본 순서</option>
+            <option value="name">이름</option>
+            <option value="nick">닉네임</option>
+            <option value="tier">티어</option>
+            <option value="base">Base</option>
+            <option value="roles">주/부</option>
+            <option value="comm">소통</option>
+            <option value="order">오더</option>
+            <option value="TOP">TOP%</option>
+            <option value="JGL">JGL%</option>
+            <option value="MID">MID%</option>
+            <option value="BOT">BOT%</option>
+            <option value="SUP">SUP%</option>
+            <option value="score">실전점수</option>
+            <option value="games">판수</option>
+            <option value="rating">평점/MVP</option>
+          </select>
+        </label>
+        <button type="button" id="dbSortDir">오름차순</button>
+        <span class="muted" id="dbSortNote">열 제목을 눌러도 정렬됩니다.</span>
+      </div>
       <div style="overflow:auto">
         <table>
           <thead>
             <tr>
-              <th data-sort="name">이름</th><th data-sort="nick">닉네임</th><th data-sort="tier">티어</th><th data-sort="base">Base</th><th data-sort="roles">주/부</th><th data-sort="comm">소통</th><th data-sort="order">오더</th>
-              <th data-sort="TOP">TOP%</th><th data-sort="JGL">JGL%</th><th data-sort="MID">MID%</th><th data-sort="BOT">BOT%</th><th data-sort="SUP">SUP%</th>
-              <th data-sort="score">실전점수</th><th data-sort="games">판수</th><th data-sort="rating">평점/MVP</th><th></th>
+              <th><button type="button" data-sort="name">이름</button></th><th><button type="button" data-sort="nick">닉네임</button></th><th><button type="button" data-sort="tier">티어</button></th><th><button type="button" data-sort="base">Base</button></th><th><button type="button" data-sort="roles">주/부</button></th><th><button type="button" data-sort="comm">소통</button></th><th><button type="button" data-sort="order">오더</button></th>
+              <th><button type="button" data-sort="TOP">TOP%</button></th><th><button type="button" data-sort="JGL">JGL%</button></th><th><button type="button" data-sort="MID">MID%</button></th><th><button type="button" data-sort="BOT">BOT%</button></th><th><button type="button" data-sort="SUP">SUP%</button></th>
+              <th><button type="button" data-sort="score">실전점수</button></th><th><button type="button" data-sort="games">판수</button></th><th><button type="button" data-sort="rating">평점/MVP</button></th><th></th>
             </tr>
           </thead>
           <tbody id="dbBody"></tbody>
@@ -436,14 +463,14 @@ td input, td select { width: 100%; min-width: 48px; }
   }
   function practical(pl, lane) {
     if (pl._sc && pl._sc[lane] != null) return pl._sc[lane];
-    const pct = Number(pl.pct[lane]) || 0;
+    const pct = Number(pl.pct && pl.pct[lane]) || 0;
     return Math.round(Number(pl.base) * Math.pow(pct / 100, 2));
   }
   function cacheScores(players) {
     players.forEach(pl => {
       pl._sc = {};
       LANES.forEach(l => {
-        const pct = Number(pl.pct[l]) || 0;
+        const pct = Number(pl.pct && pl.pct[l]) || 0;
         pl._sc[l] = Math.round(Number(pl.base) * Math.pow(pct / 100, 2));
       });
     });
@@ -1018,17 +1045,26 @@ td input, td select { width: 100%; min-width: 48px; }
     if (key === "tier") return TIERS.indexOf(pl.tier);
     if (key === "base" || key === "comm" || key === "games") return Number(pl[key]) || 0;
     if (key === "order") return ({ O: 0, "-": 1, X: 2 })[pl.order] ?? 3;
-    if (LANES.includes(key)) return Number(pl.pct[key]) || 0;
+    if (LANES.includes(key)) return Number(pl.pct && pl.pct[key]) || 0;
     if (key === "score") return LANES.reduce((sum, lane) => sum + practical(pl, lane), 0);
     if (key === "rating") return pl.ratingN ? pl.ratingSum / pl.ratingN : -1;
     return String(pl[key] || "");
   }
+  function applyDbSort(key) {
+    if (!key) { dbSort.key = ""; dbSort.dir = 1; }
+    else if (dbSort.key === key) dbSort.dir *= -1;
+    else { dbSort.key = key; dbSort.dir = 1; }
+    renderDb();
+  }
   function renderDb() {
-    document.querySelectorAll("#tab-db th[data-sort]").forEach(th => {
-      const on = th.dataset.sort === dbSort.key;
-      th.classList.toggle("sorted", on);
-      th.textContent = th.textContent.replace(/ [▲▼]$/, "") + (on ? (dbSort.dir > 0 ? " ▲" : " ▼") : "");
+    document.querySelectorAll("#tab-db button[data-sort]").forEach(btn => {
+      const on = btn.dataset.sort === dbSort.key;
+      btn.parentElement.classList.toggle("sorted", on);
+      btn.textContent = btn.textContent.replace(/ [▲▼]$/, "") + (on ? (dbSort.dir > 0 ? " ▲" : " ▼") : "");
     });
+    if ($("dbSortKey")) $("dbSortKey").value = dbSort.key;
+    if ($("dbSortDir")) $("dbSortDir").textContent = dbSort.dir > 0 ? "오름차순" : "내림차순";
+    if ($("dbSortNote")) $("dbSortNote").textContent = dbSort.key ? "정렬 적용됨" : "열 제목을 눌러도 정렬됩니다.";
     const rows = state.players.slice();
     if (dbSort.key) rows.sort((a, b) => {
       const av = dbSortValue(a, dbSort.key), bv = dbSortValue(b, dbSort.key);
@@ -1044,7 +1080,7 @@ td input, td select { width: 100%; min-width: 48px; }
         <td><input data-f="roles" value="${esc(pl.roles)}"></td>
         <td><input data-f="comm" type="number" min="40" max="90" value="${pl.comm}"></td>
         <td><select data-f="order">${["O","-","X"].map(t => `<option ${pl.order===t?"selected":""}>${t}</option>`).join("")}</select></td>
-        ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${pl.pct[l]}"></td>`).join("")}
+        ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${(pl.pct && pl.pct[l]) || 0}"></td>`).join("")}
         <td class="score">${scoreCell(pl)}</td>
         <td>${pl.games} (${pl.wins}승 ${pl.losses}패)</td>
         <td>${pl.ratingN ? (pl.ratingSum / pl.ratingN).toFixed(1) : "-"} / ${pl.mvp || 0}</td>
@@ -1624,13 +1660,21 @@ td input, td select { width: 100%; min-width: 48px; }
     renderMatchups();
   });
 
-  document.querySelector("#tab-db thead").addEventListener("click", e => {
-    const th = e.target.closest("th[data-sort]");
-    if (!th) return;
-    if (dbSort.key === th.dataset.sort) dbSort.dir *= -1;
-    else { dbSort.key = th.dataset.sort; dbSort.dir = 1; }
-    renderDb();
+  $("tab-db").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-sort]");
+    if (!btn) return;
+    applyDbSort(btn.dataset.sort);
   });
+  $("dbSortKey").onchange = () => {
+    dbSort.key = $("dbSortKey").value;
+    dbSort.dir = 1;
+    renderDb();
+  };
+  $("dbSortDir").onclick = () => {
+    if (!dbSort.key) return;
+    dbSort.dir *= -1;
+    renderDb();
+  };
   $("dbBody").addEventListener("change", e => {
     const tr = e.target.closest("tr");
     if (!tr) return;
