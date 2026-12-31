@@ -211,7 +211,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.13 · 맞라인 점수 우선 · Fast-Elo 변동폭 축소</div>
+    <div class="sub">v3.14 · 맞라인 점수 우선 · Fast-Elo 변동폭 축소</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -1196,6 +1196,13 @@ td input, td select { width: 100%; min-width: 48px; }
     });
     return [...map.values()].sort((a, b) => b.games - a.games || a.champ.localeCompare(b.champ, "ko"));
   }
+  function laneStats(rows) {
+    return LANES.map(lane => {
+      const games = rows.filter(r => r.lane === lane);
+      const wins = games.filter(r => r.won).length;
+      return { lane, games: games.length, wins, losses: games.length - wins };
+    });
+  }
   function renderPlayer() {
     const box = $("playerCard");
     const pl = byId(dbFocus);
@@ -1203,6 +1210,7 @@ td input, td select { width: 100%; min-width: 48px; }
     if (!pl) { box.hidden = true; box.innerHTML = ""; return; }
     const rows = playerRows(pl);
     const champs = champStats(rows);
+    const lanes = laneStats(rows);
     const wins = rows.filter(r => r.won).length;
     box.hidden = false;
     box.innerHTML = `
@@ -1212,6 +1220,14 @@ td input, td select { width: 100%; min-width: 48px; }
         <button type="button" id="detailClose">닫기</button>
       </div>
       <p class="muted">${rows.length}경기 · ${wins}승 ${rows.length - wins}패 · 승률 ${rows.length ? (wins / rows.length * 100).toFixed(1) + "%" : "-"}</p>
+      <h3>라인별 승률</h3>
+      <table>
+        <thead><tr><th>라인</th><th>판</th><th>승</th><th>패</th><th>승률</th></tr></thead>
+        <tbody>${lanes.map(s => `<tr>
+          <td>${LANE_KO[s.lane]}</td><td>${s.games}</td><td>${s.wins}</td><td>${s.losses}</td>
+          <td>${s.games ? (s.wins / s.games * 100).toFixed(1) + "%" : "-"}</td>
+        </tr>`).join("")}</tbody>
+      </table>
       <h3>챔피언</h3>
       <table>
         <thead><tr><th>챔피언</th><th>판</th><th>승률</th><th>KDA</th></tr></thead>
