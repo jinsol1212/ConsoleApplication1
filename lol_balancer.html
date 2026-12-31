@@ -125,9 +125,9 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .lane { color: #fde68a; font-weight: 800; width: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: middle; }
-#tab-db table { min-width: 1280px; }
+#tab-db table { min-width: 1560px; }
 #tab-db th, #tab-db td { white-space: nowrap; }
-#tab-db td.score { white-space: normal; min-width: 240px; }
+#tab-db td.score { min-width: 72px; }
 th { color: var(--muted); font-weight: 600; }
 td input, td select { width: 100%; min-width: 48px; }
 .score { font-variant-numeric: tabular-nums; }
@@ -299,8 +299,13 @@ td input, td select { width: 100%; min-width: 48px; }
             <option value="MID">MID%</option>
             <option value="BOT">BOT%</option>
             <option value="SUP">SUP%</option>
-            <option value="score">실전점수</option>
+            <option value="scoreTOP">탑점수</option>
+            <option value="scoreJGL">정글점수</option>
+            <option value="scoreMID">미드점수</option>
+            <option value="scoreBOT">원딜점수</option>
+            <option value="scoreSUP">서폿점수</option>
             <option value="games">판수</option>
+            <option value="winrate">승률</option>
             <option value="rating">평점/MVP</option>
           </select>
         </label>
@@ -313,7 +318,8 @@ td input, td select { width: 100%; min-width: 48px; }
             <tr>
               <th><button type="button" data-sort="name">이름</button></th><th><button type="button" data-sort="nick">닉네임</button></th><th><button type="button" data-sort="tier">티어</button></th><th><button type="button" data-sort="base">Base</button></th><th><button type="button" data-sort="roles">주/부</button></th><th><button type="button" data-sort="comm">소통</button></th><th><button type="button" data-sort="order">오더</button></th>
               <th><button type="button" data-sort="TOP">TOP%</button></th><th><button type="button" data-sort="JGL">JGL%</button></th><th><button type="button" data-sort="MID">MID%</button></th><th><button type="button" data-sort="BOT">BOT%</button></th><th><button type="button" data-sort="SUP">SUP%</button></th>
-              <th><button type="button" data-sort="score">실전점수</button></th><th><button type="button" data-sort="games">판수</button></th><th><button type="button" data-sort="rating">평점/MVP</button></th><th></th>
+              <th><button type="button" data-sort="scoreTOP">탑점수</button></th><th><button type="button" data-sort="scoreJGL">정글점수</button></th><th><button type="button" data-sort="scoreMID">미드점수</button></th><th><button type="button" data-sort="scoreBOT">원딜점수</button></th><th><button type="button" data-sort="scoreSUP">서폿점수</button></th>
+              <th><button type="button" data-sort="games">판수</button></th><th><button type="button" data-sort="winrate">승률</button></th><th><button type="button" data-sort="rating">평점/MVP</button></th><th></th>
             </tr>
           </thead>
           <tbody id="dbBody"></tbody>
@@ -1036,17 +1042,14 @@ td input, td select { width: 100%; min-width: 48px; }
     }).join("") || `<tr><td colspan="7" class="muted">등록된 상성 없음</td></tr>`;
   }
 
-  function scoreCell(pl) {
-    return LANES.map(l => `${practical(pl, l)} (${offset(pl, l)})`).join(" · ");
-  }
-
   let dbSort = { key: "", dir: 1 };
   function dbSortValue(pl, key) {
     if (key === "tier") return TIERS.indexOf(pl.tier);
     if (key === "base" || key === "comm" || key === "games") return Number(pl[key]) || 0;
     if (key === "order") return ({ O: 0, "-": 1, X: 2 })[pl.order] ?? 3;
     if (LANES.includes(key)) return Number(pl.pct && pl.pct[key]) || 0;
-    if (key === "score") return LANES.reduce((sum, lane) => sum + practical(pl, lane), 0);
+    if (key.indexOf("score") === 0 && LANES.includes(key.slice(5))) return practical(pl, key.slice(5));
+    if (key === "winrate") return pl.games ? pl.wins / pl.games : -1;
     if (key === "rating") return pl.ratingN ? pl.ratingSum / pl.ratingN : -1;
     return String(pl[key] || "");
   }
@@ -1081,8 +1084,9 @@ td input, td select { width: 100%; min-width: 48px; }
         <td><input data-f="comm" type="number" min="40" max="90" value="${pl.comm}"></td>
         <td><select data-f="order">${["O","-","X"].map(t => `<option ${pl.order===t?"selected":""}>${t}</option>`).join("")}</select></td>
         ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${(pl.pct && pl.pct[l]) || 0}"></td>`).join("")}
-        <td class="score">${scoreCell(pl)}</td>
+        ${LANES.map(l => `<td class="score">${practical(pl, l)} (${offset(pl, l)})</td>`).join("")}
         <td>${pl.games} (${pl.wins}승 ${pl.losses}패)</td>
+        <td>${pl.games ? (pl.wins / pl.games * 100).toFixed(1) + "%" : "-"}</td>
         <td>${pl.ratingN ? (pl.ratingSum / pl.ratingN).toFixed(1) : "-"} / ${pl.mvp || 0}</td>
         <td><button data-del="${esc(pl.id)}">삭제</button></td>
       </tr>`).join("");
