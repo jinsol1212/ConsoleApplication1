@@ -275,7 +275,11 @@ td input, td select { width: 100%; min-width: 48px; }
     </div>
     <div class="card" style="margin-top:12px">
       <h2>누적 경기 기록</h2>
-      <button class="bad" id="btnUndo">최근 경기 되돌리기</button>
+      <div class="row">
+        <button class="bad" id="btnUndo">최근 경기 되돌리기</button>
+        <button id="btnRebuild">전적 기준 점수 다시 계산</button>
+      </div>
+      <div class="muted" id="rebuildNote" style="margin-top:8px"></div>
       <div class="hist" id="hist" style="margin-top:8px"></div>
     </div>
   </section>
@@ -400,7 +404,8 @@ td input, td select { width: 100%; min-width: 48px; }
       matchups: [],
       history: [],
       options: Object.fromEntries(OPT_DEFS.map(o => [o[0], o[2]])),
-      hardCap: 15
+      hardCap: 15,
+      eloRev: 2
     };
   }
 
@@ -416,7 +421,8 @@ td input, td select { width: 100%; min-width: 48px; }
         matchups: Array.isArray(data.matchups) ? data.matchups : [],
         history: Array.isArray(data.history) ? data.history : [],
         options: Object.assign(base.options, data.options || {}),
-        hardCap: clamp(Number(data.hardCap) || 15, 8, 30)
+        hardCap: clamp(Number(data.hardCap) || 15, 8, 30),
+        eloRev: Number(data.eloRev) || 0
       };
     } catch (e) {
       return defaultState();
@@ -434,7 +440,8 @@ td input, td select { width: 100%; min-width: 48px; }
         matchups: state.matchups,
         history: state.history,
         options: state.options,
-        hardCap: state.hardCap
+        hardCap: state.hardCap,
+        eloRev: state.eloRev || 0
       }));
       $("saveState").textContent = "저장됨 " + new Date().toLocaleTimeString("ko-KR");
     } catch (e) {
@@ -1000,6 +1007,7 @@ td input, td select { width: 100%; min-width: 48px; }
         `<label>${esc(pl.name)} <input type="number" min="1" max="10" value="5" data-rate="${esc(pl.id)}" style="width:56px"></label>`
       ).join("");
     }
+    $("rebuildNote").textContent = rebuildNote;
     $("hist").innerHTML = state.history.slice().reverse().map(h => {
       const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
       const mvp = h.mvpName ? " · MVP " + h.mvpName : "";
@@ -1032,6 +1040,146 @@ td input, td select { width: 100%; min-width: 48px; }
     if (r === 5) return -2;
     if (r <= 8) return -1;
     return 0;
+  }
+
+  const ELO_REV = 2;
+  let rebuildNote = "";
+
+  function snapPlayers(snap) {
+    if (Array.isArray(snap)) return snap;
+    return (snap && snap.players) || [];
+  }
+  function snapMatchups(snap) {
+    if (snap && !Array.isArray(snap) && Array.isArray(snap.matchups)) return snap.matchups;
+    return state.matchups;
+  }
+  function named(list, name) {
+    return (list || []).find(p => p && p.name === name) || null;
+  }
+  function oldPlaceDelta(games, won, rating, isMvp) {
+    const base = (Number(games) || 0) < 5 ? 5 : 2;
+    let d = won ? base * (0.5 + rating / 10) : -base * (1.5 - rating / 10);
+    if (isMvp) d += won ? 2 : 1;
+    return Math.round(d);
+  }
+  function oldSmallDelta(won, rating, isMvp) {
+    let d = (won ? 2 : -2) + (rating - 5) * 0.2;
+    if (isMvp && won) d += 1;
+    return Math.round(d);
+  }
+  function ratingFits(before, after, delta) {
+    return clamp(Number(before.base) + delta, 1, 99) === Number(after.base);
+  }
+  function recoverRating(h, name, team, before, after) {
+    if (h.ratings) {
+      const id = before && before.id;
+      const stored = id && h.ratings[id] != null ? h.ratings[id] : h.ratings[name];
+      if (stored != null) return clamp(Number(stored) || 5, 1, 10);
+    }
+    if (before && after && (Number(after.ratingN) || 0) === (Number(before.ratingN) || 0) + 1) {
+      const r = (Number(after.ratingSum) || 0) - (Number(before.ratingSum) || 0);
+      if (r >= 1 && r <= 10) return r;
+    }
+    if (!before || !after) return 5;
+    const won = h.winner === team;
+    const isMvp = h.mvpId === before.id || h.mvpName === name;
+    const hits = [];
+    for (let r = 1; r <= 10; r++) {
+      if (ratingFits(before, after, oldPlaceDelta(before.games, won, r, isMvp))) hits.push(r);
+      else if (ratingFits(before, after, oldSmallDelta(won, r, isMvp))) hits.push(r);
+      else if (ratingFits(before, after, eloDelta(before, won, r, isMvp))) hits.push(r);
+    }
+    if (!hits.length) return 5;
+    hits.sort((a, b) => Math.abs(a - 5) - Math.abs(b - 5) || a - b);
+    return hits[0];
+  }
+
+  function rebuildFromHistory() {
+    const hist = state.history || [];
+    if (!hist.length) {
+      state.eloRev = ELO_REV;
+      return false;
+    }
+    const originals = hist.map(h => clone(h.snapshot));
+    const played = new Set();
+    hist.forEach(h => (h.namesA || []).concat(h.namesB || []).forEach(n => played.add(n)));
+    const firstSeen = name => {
+      for (let i = 0; i < originals.length; i++) {
+        const pl = named(snapPlayers(originals[i]), name);
+        if (pl) return normPlayer(clone(pl));
+      }
+      return named(state.players, name);
+    };
+    const working = state.players.map(pl => normPlayer(clone(pl)));
+    const ensure = src => {
+      if (!src) return null;
+      return working.find(p => p.id === src.id) || named(working, src.name) || null;
+    };
+    played.forEach(name => {
+      const src = firstSeen(name);
+      const pl = ensure(src);
+      if (!pl || !src) return;
+      pl.base = src.base;
+      pl.pct = clone(src.pct || pl.pct);
+      pl.games = src.games || 0;
+      pl.wins = src.wins || 0;
+      pl.losses = src.losses || 0;
+      pl.mvp = src.mvp || 0;
+      pl.ratingSum = src.ratingSum || 0;
+      pl.ratingN = src.ratingN || 0;
+    });
+    hist.forEach((h, i) => {
+      const before = snapPlayers(originals[i]).map(normPlayer);
+      const after = (i + 1 < originals.length ? snapPlayers(originals[i + 1]) : state.players).map(normPlayer);
+      h.snapshot = { players: clone(working), matchups: clone(snapMatchups(originals[i])) };
+      const ratings = {};
+      const applyName = (name, team) => {
+        const pl = named(working, name);
+        if (!pl) return;
+        const b = named(before, name);
+        const a = named(after, name);
+        const rating = recoverRating(h, name, team, b, a);
+        ratings[pl.id] = rating;
+        const won = h.winner === team;
+        const isMvp = h.mvpId === pl.id || h.mvpName === name;
+        pl.base = clamp(Number(pl.base) + eloDelta(pl, won, rating, isMvp), 1, 99);
+        pl.games += 1;
+        if (won) pl.wins += 1; else pl.losses += 1;
+        pl.ratingSum = (pl.ratingSum || 0) + rating;
+        pl.ratingN = (pl.ratingN || 0) + 1;
+        if (isMvp) pl.mvp = (pl.mvp || 0) + 1;
+      };
+      (h.namesA || []).forEach(name => applyName(name, "A"));
+      (h.namesB || []).forEach(name => applyName(name, "B"));
+      h.ratings = ratings;
+    });
+    const current = new Map(state.players.map(pl => [pl.id, pl]));
+    working.forEach(pl => {
+      const cur = current.get(pl.id);
+      if (!cur) return;
+      pl.nick = cur.nick;
+      pl.tier = cur.tier;
+      pl.roles = cur.roles;
+      pl.comm = cur.comm;
+      pl.order = cur.order;
+      pl.name = cur.name;
+      if (!played.has(cur.name)) {
+        pl.base = cur.base;
+        pl.pct = clone(cur.pct);
+        pl.games = cur.games;
+        pl.wins = cur.wins;
+        pl.losses = cur.losses;
+        pl.mvp = cur.mvp;
+        pl.ratingSum = cur.ratingSum;
+        pl.ratingN = cur.ratingN;
+      }
+      pl._sc = null;
+    });
+    state.players = working;
+    state.eloRev = ELO_REV;
+    rebuildNote = "저장된 전적 " + hist.length + "경기를 새 점수표로 다시 반영했습니다. 라인%는 기록 전 값으로 되돌렸습니다.";
+    clearScoreCache();
+    return true;
   }
 
   function findMatchup(lane, idA, idB) {
@@ -1075,10 +1223,12 @@ td input, td select { width: 100%; min-width: 48px; }
       lanes[l] = document.querySelector(`[data-lane-res="${l}"]`).value;
     });
     const snap = { players: clone(state.players), matchups: clone(state.matchups) };
+    const ratings = {};
     const applyTeam = (assign, team) => {
       LANES.forEach(lane => {
         const pl = byId(assign[lane].id);
         const rating = ratingOf(pl.id);
+        ratings[pl.id] = rating;
         const won = winner === team;
         const d = eloDelta(pl, won, rating, mvpId === pl.id);
         pl.base = clamp(Number(pl.base) + d, 1, 99);
@@ -1102,8 +1252,10 @@ td input, td select { width: 100%; min-width: 48px; }
       autoMatchups,
       namesA: LANES.map(l => confirmed.assignA[l].name),
       namesB: LANES.map(l => confirmed.assignB[l].name),
+      ratings,
       snapshot: snap
     });
+    state.eloRev = ELO_REV;
     clearScoreCache();
     saveState();
     confirmed = {
@@ -1232,6 +1384,8 @@ td input, td select { width: 100%; min-width: 48px; }
         state.history = Array.isArray(data.history) ? data.history : [];
         if (data.options) state.options = Object.assign(state.options, data.options);
         if (data.hardCap) state.hardCap = clamp(Number(data.hardCap), 8, 30);
+        state.eloRev = Number(data.eloRev) || 0;
+        if (state.history.length && state.eloRev !== ELO_REV) rebuildFromHistory();
         selected = new Set();
         saveState();
         renderAll();
@@ -1440,6 +1594,13 @@ td input, td select { width: 100%; min-width: 48px; }
   };
   $("btnApplyElo").onclick = applyElo;
   $("btnUndo").onclick = undoLast;
+  $("btnRebuild").onclick = () => {
+    if (!state.history.length) { alert("다시 계산할 전적이 없습니다."); return; }
+    if (!confirm("저장된 전적을 새 점수표로 다시 반영할까요? 경기 결과로 바뀐 Base와 라인%가 다시 계산됩니다.")) return;
+    rebuildFromHistory();
+    saveState();
+    renderAll();
+  };
   $("shotFile").onchange = e => { if (e.target.files[0]) setShot(e.target.files[0]); };
   $("btnOcr").onclick = () => { runOcr(); };
   document.addEventListener("paste", e => {
@@ -1450,11 +1611,12 @@ td input, td select { width: 100%; min-width: 48px; }
     setShot(item.getAsFile());
   });
 
+  if (state.history.length && state.eloRev !== ELO_REV) rebuildFromHistory();
   renderAll();
   saveState();
 
   window.__BALANCER__ = {
-    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, applyMatchupText, matchupRel, state: () => state
+    practical, offset, DEFAULT_PLAYERS, evaluate, combinations, PERMS, bestAssign, eloDelta, parseOcr, applyMatchupText, matchupRel, rebuildFromHistory, state: () => state
   };
 })();
 </script>
