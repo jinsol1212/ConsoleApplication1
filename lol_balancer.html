@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>롤 내전 자동 밸런싱 v3.11</title>
+<title>롤 내전 자동 밸런싱 v3.12</title>
 <style>
 :root {
   --bg: #0b1220;
@@ -114,7 +114,7 @@ td input, td select { width: 100%; min-width: 48px; }
 <header>
   <div>
     <h1>10인 롤 내전 자동 밸런싱</h1>
-    <div class="sub">v3.11 · 맞라인 점수 우선 · 기호는 두 점수 합쳐 재분배</div>
+    <div class="sub">v3.12 · 맞라인 점수 우선 · Fast-Elo 변동폭 축소</div>
   </div>
   <div class="muted" id="saveState">저장 대기</div>
 </header>
@@ -242,7 +242,7 @@ td input, td select { width: 100%; min-width: 48px; }
           <label>MVP <select id="mvpSel"></select></label>
         </div>
         <div class="rategrid" id="rateGrid"></div>
-        <p class="muted">평점 1~10, 기본 5. 승리 시 고평점일수록 Base 상승폭 증가, 패배 시 고평점이면 하락폭 감소. MVP는 추가 보정.</p>
+        <p class="muted">평점 1~10, 기본 5. Base는 기본 ±2. 평점은 최대 ±1, 승리 MVP는 +1. 라인%는 자동으로 바뀌지 않습니다.</p>
         <h3>전적 스크린샷</h3>
         <div class="row">
           <input type="file" id="shotFile" accept="image/*">
@@ -984,23 +984,15 @@ td input, td select { width: 100%; min-width: 48px; }
     }).join("") || `<div class="muted">기록 없음</div>`;
   }
 
-  function applyLaneDelta(pl, lane, delta) {
-    const base = Number(pl.base);
-    let next = clamp(practical(pl, lane) + delta, 0, base);
-    const pct = base <= 0 ? 0 : 100 * Math.sqrt(next / base);
-    pl.pct[lane] = Math.round(pct * 10) / 10;
-  }
-
   function ratingOf(id) {
     const el = document.querySelector(`[data-rate="${id}"]`);
     return clamp(Number(el && el.value) || 5, 1, 10);
   }
 
   function eloDelta(pl, won, rating, isMvp) {
-    const place = pl.games < 5;
-    const base = place ? 5 : 2;
-    let d = won ? base * (0.5 + rating / 10) : -base * (1.5 - rating / 10);
-    if (isMvp) d += won ? 2 : 1;
+    const r = clamp(Number(rating) || 5, 1, 10);
+    let d = (won ? 2 : -2) + (r - 5) * 0.2;
+    if (isMvp && won) d += 1;
     return Math.round(d);
   }
 
@@ -1057,9 +1049,6 @@ td input, td select { width: 100%; min-width: 48px; }
         pl.ratingSum = (pl.ratingSum || 0) + rating;
         pl.ratingN = (pl.ratingN || 0) + 1;
         if (mvpId === pl.id) pl.mvp = (pl.mvp || 0) + 1;
-        const lr = lanes[lane];
-        if (lr === "draw") return;
-        applyLaneDelta(pl, lane, lr === team ? 2 : -2);
       });
     };
     applyTeam(confirmed.assignA, "A");
