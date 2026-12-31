@@ -125,9 +125,25 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .lane { color: #fde68a; font-weight: 800; width: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 12px; }
 th, td { border-bottom: 1px solid var(--line); padding: 6px 4px; text-align: left; vertical-align: middle; }
-#tab-db table { min-width: 1560px; }
-#tab-db th, #tab-db td { white-space: nowrap; }
+#dbTable { min-width: 1560px; }
+#dbTable th, #dbTable td { white-space: nowrap; }
 #tab-db td.score { min-width: 72px; }
+#tab-db button.plink {
+  background: transparent; border: 0; padding: 0; color: #93c5fd; font-weight: 800; cursor: pointer; text-align: left;
+}
+#playerCard { margin-top: 12px; overflow-x: auto; }
+#playerCard table, #tab-elo .hist table { min-width: 0; width: 100%; font-size: 13px; }
+#playerCard th, #playerCard td, #tab-elo .hist th, #tab-elo .hist td { white-space: nowrap; }
+#tab-elo .hist .match { overflow-x: auto; }
+.statline { display: flex; gap: 8px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+.statline b { min-width: 72px; }
+#shotView {
+  position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.84);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+#shotView[hidden] { display: none; }
+#shotView img { max-width: 100%; max-height: 88vh; }
+#shotView button { position: absolute; top: 16px; right: 16px; }
 th { color: var(--muted); font-weight: 600; }
 td input, td select { width: 100%; min-width: 48px; }
 .score { font-variant-numeric: tabular-nums; }
@@ -313,7 +329,7 @@ td input, td select { width: 100%; min-width: 48px; }
         <span class="muted" id="dbSortNote">열 제목을 눌러도 정렬됩니다.</span>
       </div>
       <div style="overflow:auto">
-        <table>
+        <table id="dbTable">
           <thead>
             <tr>
               <th><button type="button" data-sort="name">이름</button></th><th><button type="button" data-sort="nick">닉네임</button></th><th><button type="button" data-sort="tier">티어</button></th><th><button type="button" data-sort="base">Base</button></th><th><button type="button" data-sort="roles">주/부</button></th><th><button type="button" data-sort="comm">소통</button></th><th><button type="button" data-sort="order">오더</button></th>
@@ -325,6 +341,7 @@ td input, td select { width: 100%; min-width: 48px; }
           <tbody id="dbBody"></tbody>
         </table>
       </div>
+      <div class="card" id="playerCard" hidden></div>
     </div>
   </section>
 
@@ -348,6 +365,10 @@ td input, td select { width: 100%; min-width: 48px; }
         </div>
         <div class="rategrid" id="rateGrid"></div>
         <p class="muted">승리: 평점 1~2 +0, 3~4 +1, 5 +2, 6~8 +3, 9~10 +4. 패배: 1~2 -4, 3~4 -3, 5 -2, 6~8 -1, 9~10 0. 라인%는 자동으로 바뀌지 않습니다.</p>
+        <h3>챔피언 · KDA</h3>
+        <p class="muted">직접 적거나 스크린샷 인식으로 채웁니다. 반영하면 선수 전적에 남습니다.</p>
+        <datalist id="champList"></datalist>
+        <div id="statGrid"></div>
         <h3>전적 스크린샷</h3>
         <div class="row">
           <input type="file" id="shotFile" accept="image/*">
@@ -356,7 +377,7 @@ td input, td select { width: 100%; min-width: 48px; }
           </label>
           <button id="btnOcr">스크린샷 인식</button>
         </div>
-        <div class="muted" id="ocrInfo">이미지를 올리거나 이 탭에서 Ctrl+V로 붙여넣으세요. 승리/패배와 닉네임을 읽어 승패를 채웁니다.</div>
+        <div class="muted" id="ocrInfo">이미지를 올리거나 이 탭에서 Ctrl+V로 붙여넣으세요. 승패, 챔피언, KDA를 읽어 칸을 채웁니다.</div>
         <img id="shotPreview" class="shot" alt="" hidden>
         <div style="margin-top:10px">
           <button class="ok" id="btnApplyElo">Fast-Elo 반영</button>
@@ -374,6 +395,10 @@ td input, td select { width: 100%; min-width: 48px; }
     </div>
   </section>
 </main>
+<div id="shotView" hidden>
+  <button type="button" id="shotClose">닫기</button>
+  <img id="shotViewImg" alt="경기 스크린샷">
+</div>
 <script>
 (function () {
   "use strict";
@@ -519,22 +544,34 @@ td input, td select { width: 100%; min-width: 48px; }
     }
   }
 
+  function statePayload() {
+    return {
+      players: state.players.map(pl => {
+        const copy = Object.assign({}, pl);
+        delete copy._sc;
+        return copy;
+      }),
+      matchups: state.matchups,
+      history: state.history,
+      options: state.options,
+      hardCap: state.hardCap,
+      eloRev: state.eloRev || 0
+    };
+  }
   function saveState() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({
-        players: state.players.map(pl => {
-          const copy = Object.assign({}, pl);
-          delete copy._sc;
-          return copy;
-        }),
-        matchups: state.matchups,
-        history: state.history,
-        options: state.options,
-        hardCap: state.hardCap,
-        eloRev: state.eloRev || 0
-      }));
+      localStorage.setItem(STORE_KEY, JSON.stringify(statePayload()));
       $("saveState").textContent = "저장됨 " + new Date().toLocaleTimeString("ko-KR");
     } catch (e) {
+      const bulky = state.history.filter(h => h.shot);
+      if (bulky.length) {
+        bulky[0].shot = "";
+        try {
+          localStorage.setItem(STORE_KEY, JSON.stringify(statePayload()));
+          $("saveState").textContent = "용량이 커서 가장 오래된 스크린샷은 뺐습니다";
+          return;
+        } catch (e2) {}
+      }
       $("saveState").textContent = "저장 실패: " + e.message;
     }
   }
@@ -1076,7 +1113,7 @@ td input, td select { width: 100%; min-width: 48px; }
     });
     $("dbBody").innerHTML = rows.map(pl => `
       <tr data-id="${esc(pl.id)}">
-        <td><input data-f="name" value="${esc(pl.name)}"></td>
+        <td><button type="button" class="plink" data-player="${esc(pl.id)}">${esc(pl.name)}</button></td>
         <td><input data-f="nick" value="${esc(pl.nick || "")}" placeholder="닉네임"></td>
         <td><select data-f="tier">${TIERS.map(t => `<option ${pl.tier===t?"selected":""}>${t}</option>`).join("")}</select></td>
         <td><input data-f="base" type="number" min="1" max="99" value="${pl.base}"></td>
@@ -1090,6 +1127,131 @@ td input, td select { width: 100%; min-width: 48px; }
         <td>${pl.ratingN ? (pl.ratingSum / pl.ratingN).toFixed(1) : "-"} / ${pl.mvp || 0}</td>
         <td><button data-del="${esc(pl.id)}">삭제</button></td>
       </tr>`).join("");
+    renderPlayer();
+  }
+
+  let dbFocus = "";
+  let champNames = [];
+  function numOrNull(v) {
+    if (v === "" || v == null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  function kdaText(k, d, a) {
+    if (k == null && d == null && a == null) return "-";
+    return [k, d, a].map(n => n == null ? "?" : n).join("/");
+  }
+  function storedRating(h, name, id) {
+    if (!h.ratings) return null;
+    if (id && h.ratings[id] != null) return Number(h.ratings[id]);
+    if (name && h.ratings[name] != null) return Number(h.ratings[name]);
+    return null;
+  }
+  function playerRows(pl) {
+    const rows = [];
+    state.history.forEach(h => {
+      const line = (h.lines || []).find(x => x.id === pl.id || x.name === pl.name);
+      const ia = (h.namesA || []).indexOf(pl.name);
+      const ib = (h.namesB || []).indexOf(pl.name);
+      if (!line && ia < 0 && ib < 0) return;
+      const team = line && line.team ? line.team : ia >= 0 ? "A" : "B";
+      const lane = line && line.lane ? line.lane : LANES[ia >= 0 ? ia : ib];
+      rows.push({
+        at: h.at,
+        team,
+        lane,
+        won: h.winner === team,
+        champ: line && line.champ ? line.champ : "",
+        k: line ? numOrNull(line.k) : null,
+        d: line ? numOrNull(line.d) : null,
+        a: line ? numOrNull(line.a) : null,
+        rating: line && line.rating != null ? Number(line.rating) : storedRating(h, pl.name, pl.id),
+        mvp: h.mvpId === pl.id || h.mvpName === pl.name
+      });
+    });
+    return rows;
+  }
+  function champStats(rows) {
+    const map = new Map();
+    rows.forEach(r => {
+      if (!r.champ) return;
+      const s = map.get(r.champ) || { champ: r.champ, games: 0, wins: 0, k: 0, d: 0, a: 0, n: 0 };
+      s.games += 1;
+      if (r.won) s.wins += 1;
+      if (r.k != null && r.d != null && r.a != null) {
+        s.k += r.k; s.d += r.d; s.a += r.a; s.n += 1;
+      }
+      map.set(r.champ, s);
+    });
+    return [...map.values()].sort((a, b) => b.games - a.games || a.champ.localeCompare(b.champ, "ko"));
+  }
+  function renderPlayer() {
+    const box = $("playerCard");
+    const pl = byId(dbFocus);
+    if (!box) return;
+    if (!pl) { box.hidden = true; box.innerHTML = ""; return; }
+    const rows = playerRows(pl);
+    const champs = champStats(rows);
+    const wins = rows.filter(r => r.won).length;
+    box.hidden = false;
+    box.innerHTML = `
+      <h2>${esc(pl.name)} 전적</h2>
+      <div class="row">
+        <label>이름 <input id="detailName" value="${esc(pl.name)}"></label>
+        <button type="button" id="detailClose">닫기</button>
+      </div>
+      <p class="muted">${rows.length}경기 · ${wins}승 ${rows.length - wins}패 · 승률 ${rows.length ? (wins / rows.length * 100).toFixed(1) + "%" : "-"}</p>
+      <h3>챔피언</h3>
+      <table>
+        <thead><tr><th>챔피언</th><th>판</th><th>승률</th><th>KDA</th></tr></thead>
+        <tbody>${champs.map(s => `<tr>
+          <td>${esc(s.champ)}</td><td>${s.games}</td>
+          <td>${(s.wins / s.games * 100).toFixed(1)}%</td>
+          <td>${s.n ? ((s.k + s.a) / Math.max(1, s.d)).toFixed(2) + " (" + kdaText(s.k, s.d, s.a) + ")" : "-"}</td>
+        </tr>`).join("") || `<tr><td colspan="4" class="muted">챔피언 기록 없음</td></tr>`}</tbody>
+      </table>
+      <h3>경기</h3>
+      <table>
+        <thead><tr><th>날짜</th><th>결과</th><th>라인</th><th>챔피언</th><th>KDA</th><th>평점</th></tr></thead>
+        <tbody>${rows.slice().reverse().map(r => `<tr>
+          <td>${esc(new Date(r.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }))}</td>
+          <td>${r.won ? "승" : "패"}${r.mvp ? " · MVP" : ""}</td>
+          <td>${esc(LANE_KO[r.lane] || r.lane || "-")}</td>
+          <td>${esc(r.champ || "-")}</td>
+          <td>${kdaText(r.k, r.d, r.a)}</td>
+          <td>${r.rating == null ? "-" : r.rating}</td>
+        </tr>`).join("") || `<tr><td colspan="6" class="muted">경기 없음</td></tr>`}</tbody>
+      </table>`;
+    $("detailClose").onclick = () => { dbFocus = ""; renderPlayer(); };
+    $("detailName").onchange = () => {
+      pl.name = $("detailName").value.trim() || pl.name;
+      saveState();
+      renderDb();
+      renderPool();
+      renderMatchups();
+    };
+  }
+  function fillChampList() {
+    const list = $("champList");
+    if (!list || !champNames.length || list.childElementCount) return;
+    list.innerHTML = champNames.map(n => `<option value="${esc(n)}">`).join("");
+  }
+  function loadChamps() {
+    try {
+      const cached = localStorage.getItem("lol_balancer_champs_ko");
+      if (cached) champNames = JSON.parse(cached);
+    } catch (e) {}
+    if (champNames.length) { fillChampList(); return; }
+    fetch("https://ddragon.leagueoflegends.com/api/versions.json")
+      .then(r => r.json())
+      .then(vers => fetch("https://ddragon.leagueoflegends.com/cdn/" + vers[0] + "/data/ko_KR/champion.json"))
+      .then(r => r.json())
+      .then(data => {
+        champNames = Object.values(data.data || {}).map(c => c.name).sort((a, b) => b.length - a.length);
+        try { localStorage.setItem("lol_balancer_champs_ko", JSON.stringify(champNames)); } catch (e) {}
+        fillChampList();
+      })
+      .catch(() => {});
   }
 
   function matchPlayers() {
@@ -1127,19 +1289,57 @@ td input, td select { width: 100%; min-width: 48px; }
       $("rateGrid").innerHTML = tens.map(pl =>
         `<label>${esc(pl.name)} <input type="number" min="1" max="10" value="5" data-rate="${esc(pl.id)}" style="width:56px"></label>`
       ).join("");
+      $("statGrid").innerHTML = tens.map(pl => `
+        <div class="statline">
+          <b>${esc(pl.name)}</b>
+          <input data-champ="${esc(pl.id)}" list="champList" placeholder="챔피언">
+          <input data-k="${esc(pl.id)}" type="number" min="0" placeholder="K" style="width:64px">
+          <input data-d="${esc(pl.id)}" type="number" min="0" placeholder="D" style="width:64px">
+          <input data-a="${esc(pl.id)}" type="number" min="0" placeholder="A" style="width:64px">
+        </div>`).join("");
+      fillChampList();
     }
     $("rebuildNote").textContent = rebuildNote;
     $("hist").innerHTML = state.history.slice().reverse().map(h => {
       const when = new Date(h.at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
       const mvp = h.mvpName ? " · MVP " + h.mvpName : "";
       const auto = (h.autoMatchups && h.autoMatchups.length) ? "<div class=\"muted\">자동 상성 " + h.autoMatchups.map(esc).join(", ") + "</div>" : "";
+      const lines = (h.lines && h.lines.length) ? h.lines : fallbackLines(h);
+      const table = `<table>
+        <thead><tr><th>팀</th><th>라인</th><th>선수</th><th>챔피언</th><th>KDA</th><th>평점</th></tr></thead>
+        <tbody>${lines.map(r => `<tr>
+          <td>${esc(r.team || "")}</td>
+          <td>${esc(LANE_KO[r.lane] || r.lane || "-")}</td>
+          <td>${esc(r.name || "")}</td>
+          <td>${esc(r.champ || "-")}</td>
+          <td>${kdaText(numOrNull(r.k), numOrNull(r.d), numOrNull(r.a))}</td>
+          <td>${r.rating == null ? "-" : r.rating}</td>
+        </tr>`).join("")}</tbody>
+      </table>`;
+      const shot = h.shot ? `<img class="shot histshot" src="${h.shot}" alt="경기 스크린샷">` : `<div class="muted">스크린샷 없음</div>`;
       return `<div class="match">
         <div><b>${esc(when)}</b> · 승 ${h.winner}팀${esc(mvp)}</div>
         <div class="who">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
         <div class="who">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
+        ${table}
+        ${shot}
         ${auto}
       </div>`;
     }).join("") || `<div class="muted">기록 없음</div>`;
+  }
+
+  function fallbackLines(h) {
+    const out = [];
+    const push = (names, team) => (names || []).forEach((name, i) => {
+      const pl = state.players.find(p => p.name === name);
+      out.push({
+        name, team, lane: LANES[i], champ: "", k: null, d: null, a: null,
+        rating: storedRating(h, name, pl && pl.id)
+      });
+    });
+    push(h.namesA, "A");
+    push(h.namesB, "B");
+    return out;
   }
 
   function ratingOf(id) {
@@ -1345,11 +1545,24 @@ td input, td select { width: 100%; min-width: 48px; }
     });
     const snap = { players: clone(state.players), matchups: clone(state.matchups) };
     const ratings = {};
+    const lines = [];
     const applyTeam = (assign, team) => {
       LANES.forEach(lane => {
         const pl = byId(assign[lane].id);
         const rating = ratingOf(pl.id);
         ratings[pl.id] = rating;
+        const champEl = document.querySelector(`[data-champ="${pl.id}"]`);
+        lines.push({
+          id: pl.id,
+          name: pl.name,
+          team,
+          lane,
+          champ: champEl ? champEl.value.trim() : "",
+          k: numOrNull(document.querySelector(`[data-k="${pl.id}"]`) && document.querySelector(`[data-k="${pl.id}"]`).value),
+          d: numOrNull(document.querySelector(`[data-d="${pl.id}"]`) && document.querySelector(`[data-d="${pl.id}"]`).value),
+          a: numOrNull(document.querySelector(`[data-a="${pl.id}"]`) && document.querySelector(`[data-a="${pl.id}"]`).value),
+          rating
+        });
         const won = winner === team;
         const d = eloDelta(pl, won, rating, mvpId === pl.id);
         pl.base = clamp(Number(pl.base) + d, 1, 99);
@@ -1374,6 +1587,8 @@ td input, td select { width: 100%; min-width: 48px; }
       namesA: LANES.map(l => confirmed.assignA[l].name),
       namesB: LANES.map(l => confirmed.assignB[l].name),
       ratings,
+      lines,
+      shot: shotDataUrl || "",
       snapshot: snap
     });
     state.eloRev = ELO_REV;
@@ -1410,14 +1625,30 @@ td input, td select { width: 100%; min-width: 48px; }
   function setShot(file) {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      shotDataUrl = String(reader.result);
+    reader.onload = async () => {
+      shotDataUrl = await compressShot(String(reader.result));
       $("shotPreview").src = shotDataUrl;
       $("shotPreview").hidden = false;
-      $("ocrInfo").textContent = "스크린샷 준비됨. 인식 버튼을 누르세요.";
+      $("ocrInfo").textContent = "스크린샷 준비됨. 인식하거나 챔피언·KDA를 적은 뒤 반영하세요.";
     };
     reader.onerror = () => { $("ocrInfo").textContent = "이미지 읽기 실패"; };
     reader.readAsDataURL(file);
+  }
+
+  function compressShot(dataUrl) {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1100 / img.width);
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL("image/jpeg", 0.62));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
   }
 
   function loadTesseract() {
@@ -1457,7 +1688,26 @@ td input, td select { width: 100%; min-width: 48px; }
       const keys = [pl.name].concat(nickList(pl));
       return keys.some(k => k && compact.includes(k.replace(/\s+/g, "").toLowerCase()));
     });
-    return { winHint, loseHint, matched, raw };
+    const lines = raw.split(/\n/);
+    const picks = matched.map(pl => {
+      const keys = [pl.name].concat(nickList(pl)).map(k => k.replace(/\s+/g, "").toLowerCase()).filter(Boolean);
+      const idx = lines.findIndex(line => {
+        const c = line.replace(/\s+/g, "").toLowerCase();
+        return keys.some(k => c.includes(k));
+      });
+      const windowText = idx < 0 ? "" : lines.slice(Math.max(0, idx - 1), idx + 3).join(" ");
+      const kda = windowText.match(/(\d{1,2})\s*[/／]\s*(\d{1,2})\s*[/／]\s*(\d{1,2})/);
+      const flat = windowText.replace(/\s+/g, "");
+      const champ = champNames.find(name => name && flat.includes(String(name).replace(/\s+/g, ""))) || "";
+      return {
+        id: pl.id,
+        champ,
+        k: kda ? Number(kda[1]) : null,
+        d: kda ? Number(kda[2]) : null,
+        a: kda ? Number(kda[3]) : null
+      };
+    });
+    return { winHint, loseHint, matched, raw, picks };
   }
 
   async function runOcr() {
@@ -1469,10 +1719,20 @@ td input, td select { width: 100%; min-width: 48px; }
       const team = $("shotTeam").value;
       if (parsed.winHint && !parsed.loseHint) $("winner").value = team;
       if (parsed.loseHint && !parsed.winHint) $("winner").value = team === "A" ? "B" : "A";
+      (parsed.picks || []).forEach(p => {
+        const champ = document.querySelector(`[data-champ="${p.id}"]`);
+        const k = document.querySelector(`[data-k="${p.id}"]`);
+        const d = document.querySelector(`[data-d="${p.id}"]`);
+        const a = document.querySelector(`[data-a="${p.id}"]`);
+        if (champ && p.champ) champ.value = p.champ;
+        if (k && p.k != null) k.value = p.k;
+        if (d && p.d != null) d.value = p.d;
+        if (a && p.a != null) a.value = p.a;
+      });
       const names = parsed.matched.map(p => p.name).join(", ") || "없음";
       $("ocrInfo").textContent = "인식 완료. 매칭 선수: " + names +
         (parsed.winHint ? " · 승리 감지" : "") + (parsed.loseHint ? " · 패배 감지" : "") +
-        ". 필요하면 승패를 직접 고친 뒤 반영하세요.";
+        ". 챔피언과 KDA를 확인한 뒤 반영하세요.";
     } catch (e) {
       $("ocrInfo").textContent = e.message || String(e);
     }
@@ -1696,6 +1956,13 @@ td input, td select { width: 100%; min-width: 48px; }
     renderMatchups();
   });
   $("dbBody").addEventListener("click", e => {
+    const playerBtn = e.target.closest("[data-player]");
+    if (playerBtn) {
+      dbFocus = playerBtn.dataset.player;
+      renderPlayer();
+      $("playerCard").scrollIntoView({ block: "nearest" });
+      return;
+    }
     const id = e.target.dataset.del;
     if (!id) return;
     if (!confirm("이 선수를 삭제할까요?")) return;
@@ -1739,6 +2006,14 @@ td input, td select { width: 100%; min-width: 48px; }
   };
   $("shotFile").onchange = e => { if (e.target.files[0]) setShot(e.target.files[0]); };
   $("btnOcr").onclick = () => { runOcr(); };
+  $("hist").addEventListener("click", e => {
+    const img = e.target.closest("img.histshot");
+    if (!img) return;
+    $("shotViewImg").src = img.src;
+    $("shotView").hidden = false;
+  });
+  $("shotClose").onclick = () => { $("shotView").hidden = true; };
+  $("shotView").onclick = e => { if (e.target === $("shotView")) $("shotView").hidden = true; };
   document.addEventListener("paste", e => {
     const tabOn = $("tab-elo").classList.contains("on");
     if (!tabOn) return;
@@ -1748,6 +2023,7 @@ td input, td select { width: 100%; min-width: 48px; }
   });
 
   if (state.history.length && state.eloRev !== ELO_REV) rebuildFromHistory();
+  loadChamps();
   renderAll();
   saveState();
 
