@@ -127,8 +127,42 @@ td input, td select { width: 100%; min-width: 48px; }
 .score { font-variant-numeric: tabular-nums; }
 .hist { display: grid; gap: 8px; }
 .fliprow { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+#tab-mu h2, #tab-db h2, #tab-elo h2 { font-size: 18px; color: #fff; }
+#tab-mu h3, #tab-elo h3 { font-size: 15px; }
+#tab-mu label, #tab-elo label, #tab-db .row { font-size: 14px; color: #e8eef8; }
+#tab-mu .muted, #tab-db .muted, #tab-elo .muted, #tab-elo #eloMatch.muted { color: #d5e0f2; font-size: 14px; line-height: 1.45; }
+#tab-mu input, #tab-mu select, #tab-mu textarea,
+#tab-db input, #tab-db select,
+#tab-elo input, #tab-elo select {
+  font-size: 15px; padding: 8px 10px; background: #0d1628; border-color: #5b739c; color: #fff;
+}
+#tab-mu .block, #tab-elo .block {
+  margin-top: 12px; padding: 12px; border: 1px solid #3d5278; border-radius: 10px; background: #10192b;
+}
+#tab-mu table, #tab-db table { font-size: 14px; }
+#tab-mu th, #tab-db th {
+  color: #fde68a; font-size: 13px; background: #10192b; padding: 8px 6px; position: sticky; top: 0;
+}
+#tab-mu td, #tab-db td { padding: 8px 6px; border-bottom: 1px solid #3d5278; color: #f8fafc; }
+#tab-mu tbody tr:nth-child(even), #tab-db tbody tr:nth-child(even) { background: #10192b; }
+#tab-db td input, #tab-db td select { min-height: 34px; font-weight: 700; }
+#tab-db td.score { color: #f8fafc; font-size: 13px; font-weight: 700; line-height: 1.4; }
+#tab-db input[data-f="name"], #tab-db input[data-f="base"] { font-size: 15px; }
+.laneres {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  max-width: 760px; margin-top: 6px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid rgba(255,255,255,0.22); background: rgba(6, 12, 24, 0.72); font-size: 15px; color: #fff;
+}
+#tab-elo .rategrid label {
+  border: 1px solid #3d5278; border-radius: 8px; padding: 8px 10px; background: #10192b;
+  color: #fff; font-weight: 700; justify-content: space-between;
+}
+#tab-elo .hist .match { font-size: 15px; }
+#tab-elo .hist .match .who { color: #f8fafc; margin-top: 4px; }
 @media (max-width: 800px) {
   .teams { grid-template-columns: 1fr; max-width: none; }
+  .laneres { grid-template-columns: 52px 1fr; }
+  .laneres select { grid-column: 1 / -1; }
 }
 </style>
 </head>
@@ -196,21 +230,26 @@ td input, td select { width: 100%; min-width: 48px; }
   <section id="tab-mu" class="tab">
     <div class="card">
       <h2>라인별 상성 등록</h2>
-      <div class="row">
-        <label>라인 <select id="muLane"></select></label>
-        <label>선수 A <select id="muA"></select></label>
-        <label>선수 B <select id="muB"></select></label>
-        <label>A 기준 보정치 <input type="number" id="muVal" min="-15" max="15" value="0"></label>
-        <label>메모 <input type="text" id="muMemo" placeholder="메모"></label>
-        <button class="pri" id="btnMuAdd">등록</button>
+      <div class="block">
+        <h3>숫자 보정</h3>
+        <div class="row">
+          <label>라인 <select id="muLane"></select></label>
+          <label>선수 A <select id="muA"></select></label>
+          <label>선수 B <select id="muB"></select></label>
+          <label>A 기준 보정치 <input type="number" id="muVal" min="-15" max="15" value="0"></label>
+          <label>메모 <input type="text" id="muMemo" placeholder="메모"></label>
+          <button class="pri" id="btnMuAdd">등록</button>
+        </div>
+        <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
       </div>
-      <p class="muted">보정치 범위 -15 ~ +15. A가 B보다 유리하면 양수. 경기 후 점수차 대비 이변이 나오면 자동 갱신됩니다.</p>
-      <h3 style="margin-top:12px">기호로 맞라인 입력</h3>
-      <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt;8 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt;5 시우</code><br>
-      <code>=</code> 맞라인 가능, 두 점수를 같게 나눔. <code>&gt;</code> <code>&lt;</code> 는 두 점수를 합친 뒤 적은 값만큼만 차이 나게 다시 나눔. 예: 48과 26에 <code>&gt;5</code> 이면 39.5와 34.5.</p>
-      <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 >3 은찬"></textarea>
-      <button class="pri" id="btnMuText">기호 상성 반영</button>
-      <table>
+      <div class="block">
+        <h3>기호로 맞라인 입력</h3>
+        <p class="muted">한 줄에 하나씩. 예: <code>미드 진솔 &gt;8 시우</code> · <code>원딜 건민 = 진솔</code> · <code>정글 호준 &lt;5 시우</code><br>
+        <code>=</code> 맞라인 가능, 두 점수를 같게 나눔. <code>&gt;</code> <code>&lt;</code> 는 두 점수를 합친 뒤 적은 값만큼만 차이 나게 다시 나눔. 예: 48과 26에 <code>&gt;5</code> 이면 39.5와 34.5.</p>
+        <textarea id="muText" rows="5" style="width:100%; margin:6px 0" placeholder="미드 진솔 >8 시우&#10;원딜 건민 = 진솔&#10;서폿 지성 >3 은찬"></textarea>
+        <button class="pri" id="btnMuText">기호 상성 반영</button>
+      </div>
+      <table style="margin-top:12px">
         <thead><tr><th>라인</th><th>A</th><th>관계</th><th>B</th><th>보정</th><th>메모</th><th></th></tr></thead>
         <tbody id="muBody"></tbody>
       </table>
@@ -972,7 +1011,7 @@ td input, td select { width: 100%; min-width: 48px; }
         <td><input data-f="comm" type="number" min="40" max="90" value="${pl.comm}"></td>
         <td><select data-f="order">${["O","-","X"].map(t => `<option ${pl.order===t?"selected":""}>${t}</option>`).join("")}</select></td>
         ${LANES.map(l => `<td><input data-f="pct" data-lane="${l}" type="number" min="0" max="100" value="${pl.pct[l]}"></td>`).join("")}
-        <td class="score muted">${scoreCell(pl)}</td>
+        <td class="score">${scoreCell(pl)}</td>
         <td>${pl.games} (${pl.wins}승 ${pl.losses}패)</td>
         <td>${pl.ratingN ? (pl.ratingSum / pl.ratingN).toFixed(1) : "-"} / ${pl.mvp || 0}</td>
         <td><button data-del="${esc(pl.id)}">삭제</button></td>
@@ -993,8 +1032,8 @@ td input, td select { width: 100%; min-width: 48px; }
       $("eloForm").style.display = "block";
       $("laneResults").innerHTML = LANES.map(lane => {
         const a = confirmed.assignA[lane], b = confirmed.assignB[lane];
-        return `<div class="row" style="margin:4px 0">
-          <b style="width:48px">${LANE_KO[lane]}</b>
+        return `<div class="laneres">
+          <b class="lane">${LANE_KO[lane]}</b>
           <span>${esc(displayName(a))} vs ${esc(displayName(b))}</span>
           <select data-lane-res="${lane}">
             <option value="A">A 완승</option>
@@ -1022,8 +1061,8 @@ td input, td select { width: 100%; min-width: 48px; }
       const auto = (h.autoMatchups && h.autoMatchups.length) ? "<div class=\"muted\">자동 상성 " + h.autoMatchups.map(esc).join(", ") + "</div>" : "";
       return `<div class="match">
         <div><b>${esc(when)}</b> · 승 ${h.winner}팀${esc(mvp)}</div>
-        <div class="muted">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
-        <div class="muted">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
+        <div class="who">A ${h.namesA.join(", ")} vs B ${h.namesB.join(", ")}</div>
+        <div class="who">라인 ${LANES.map(l => LANE_KO[l] + ":" + h.lanes[l]).join(" · ")}</div>
         ${auto}
       </div>`;
     }).join("") || `<div class="muted">기록 없음</div>`;
